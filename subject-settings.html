@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * subject-settings.html  系统设置页（学校信息 + 部门数据包导入）
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+try{var qp=new URLSearchParams(location.search);var qt=qp.get('theme');if(qt){p.theme=qt;p.accent=qp.get('accent')||p.accent;p.font=qp.get('font')||p.font;p.v=3;}}catch(e){}
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>系统设置 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        .setting-card { border: 1px solid var(--ds-line-2); border-radius: var(--ds-r-2); padding: 16px; height: 100%; background: var(--ds-bg-elev-1); }
+        .setting-card.padded-sm { padding: 14px; }
+        .setting-card.center { text-align: center; }
+        .setting-term { border: 1px solid var(--ds-line-2); border-radius: 6px; padding: 4px 10px; cursor: pointer; margin: 0; }
+        .exp-item-list { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+        .exp-group-title { font-size: var(--ds-fs-xs); color: var(--ds-text-3); margin-bottom: 4px; }
+        .exp-group-body { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+        .exp-item { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: var(--ds-fs-sm); margin: 0; }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('setting', { title: '系统设置', breadcrumb: '系统首页 / 系统设置' });
+
+    // ========== 学校信息（三语校名 + LOGO，可编辑） ==========
+    var S = SJ.SCHOOL;
+    var _ssl = S.logo || 'tupian/xuexiaoLOGO.png';
+    var setLogoSrc = (_ssl.indexOf('data:') === 0) ? _ssl : ('../' + _ssl);
+    var esc = SJ.Utils.escape;
+
+    // ========== 页面骨架：学校信息 + 部门数据导入 ==========
+    $content.html(
+        '<div class="page-header">' +
+            '<div class="page-head-text"><h1 class="page-title">系统设置</h1><p class="page-desc">学校信息、管理员权限、部门数据包导入</p></div>' +
+          '</div>' +
+        '<ul class="nav nav-tabs mb-3" id="settingTabs">' +
+            '<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-school">学校信息</button></li>' +
+            '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-deptimport">数据导入</button></li>' +
+        '</ul>' +
+        '<div class="tab-content">' +
+          '<div class="tab-pane fade show active" id="tab-school">' +
+            '<div class="panel" style="margin-top:0;">' +
+              '<h5>学校信息</h5>' +
+              '<p class="text-muted small">学校名称和 LOGO 将用于各页面页眉及导出的 Excel/Word 文件。</p>' +
+              '<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;margin-top:12px;">' +
+                '<div style="text-align:center;">' +
+                  '<img id="schoolLogoPreview" src="' + setLogoSrc + '" alt="LOGO" style="width:var(--ds-col-w-96);height:96px;border-radius:50%;object-fit:contain;border:1px solid var(--ds-line-2);background:var(--ds-bg-elev-2);">' +
+                  '<div style="margin-top:8px;">' +
+                    '<input type="file" id="schoolLogoFile" accept="image/*" style="display:none;">' +
+                    '<button class="btn btn-outline-primary btn-sm" id="btn-school-logo" type="button">更换LOGO</button>' +
+                    '<button class="btn btn-outline-danger btn-sm" id="btn-reset-logo" type="button" style="margin-left:4px;">恢复默认</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div style="flex:1;min-width:var(--ds-col-w-300);">' +
+                  '<div class="mb-2"><label class="form-label">缅文校名</label>' +
+                    '<input type="text" class="form-control" id="schoolNameMM" value="' + esc(S.nameMM) + '"></div>' +
+                  '<div class="mb-2"><label class="form-label">佤文校名</label>' +
+                    '<input type="text" class="form-control" id="schoolNameWA" value="' + esc(S.nameWA) + '"></div>' +
+                  '<div class="mb-2"><label class="form-label">中文校名</label>' +
+                    '<input type="text" class="form-control" id="schoolNameCN" value="' + esc(S.nameCN) + '"></div>' +
+                  '<div>' +
+                    '<button class="btn btn-primary btn-sm" id="btn-save-school" type="button">保存学校信息</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="tab-pane fade" id="tab-deptimport">' +
+            '<div class="panel" style="margin-top:0;">' +
+              '<h5>子系统数据导入</h5>' +
+              '<p class="text-muted small mb-3">在各子系统右上角「账号 → 导出数据包」导出 JSON，再在此处按部门导入。<b>财务处数据包</b>完整导入（名册 + 收费 + 伙食费 + 工资）；<b>办公室数据包</b>导入本部门业务数据并同步<b>教职工名册</b>（按工号/姓名合并更新，不删已有教师）；<b>其余部门数据包</b>只导入本部门业务数据，不导入名册、不改动学杂费与伙食费金额（导入前后自动核对，金额有变立即回滚）。</p>' +
+              '<div class="alert setting-card d-flex flex-wrap align-items-center gap-2 mb-3" style="padding:10px 14px;">' +
+                '<div class="form-check m-0 d-flex align-items-center gap-2">' +
+                  '<input class="form-check-input mt-0" type="checkbox" id="deptTermOnly" checked>' +
+                  '<label class="form-check-label fw-semibold" for="deptTermOnly" style="font-size:13px;">仅导入一个学期</label>' +
+                '</div>' +
+                '<span class="text-muted small">按数据包所属学期过滤：只保留该学期的成绩、考勤、收费等记录，学生/教师等基础档案照常带入；取消勾选则合并包内全部学期（含历史空年级）</span>' +
+              '</div>' +
+              '<input type="file" id="deptPkgFile" accept=".json" style="display:none;">' +
+              '<div class="alert setting-card d-flex flex-wrap align-items-center gap-2 mb-3" style="padding:12px 14px;">' +
+                '<span class="fw-semibold" style="font-size:13px;">导出子系统数据包：</span>' +
+                '<select id="exportDeptSel" class="form-select form-select-sm" style="width:auto; min-width:var(--ds-col-w-160);">' +
+                  '<option value="office">办公室</option><option value="jwc">教务处</option><option value="zjc">政教处</option>' +
+                  '<option value="cwc">财务处</option><option value="zwc">总务处</option><option value="cs">校超市</option><option value="sj">实时教学运行</option>' +
+                '</select>' +
+                '<button type="button" class="btn btn-primary btn-sm" id="btn-export-dept-pkg">导出数据包给该子系统</button>' +
+                '<span class="text-muted small">导出后自动存入 数据中心 \\ 当前学期 \\ 子系统数据包 \\，供对应子系统「导入数据包」使用</span>' +
+              '</div>' +
+              '<div class="row g-3">' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">办公室管理系统</h6>' +
+                  '<p class="text-muted small mb-2">教职工名册、学生名册、班级、课程、班主任、课程表、监考、批改、教师考勤、物资台账、文档资料</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="office">导入办公室数据包</button>' +
+                '</div></div>' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">教务处管理系统</h6>' +
+                  '<p class="text-muted small mb-2">学科、课程、课表、教学常规/成效、教材、班主任、监考与批改</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="jwc">导入教务处数据包</button>' +
+                '</div></div>' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">政教处管理系统</h6>' +
+                  '<p class="text-muted small mb-2">德育与加减分明细、违纪处置、班级评比、宿舍与周末留校、值周安排、政教处台账、教师考核</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="zjc">导入政教处数据包</button>' +
+                '</div></div>' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">财务处管理系统</h6>' +
+                  '<p class="text-muted small mb-2">工资表、学杂费、伙食费收缴与收支、收支账记录</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="cwc">导入财务处数据包</button>' +
+                '</div></div>' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">总务处管理系统</h6>' +
+                  '<p class="text-muted small mb-2">校服、教材、图书馆、食堂、超市、固定资产等台账</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="zwc">导入总务处数据包</button>' +
+                '</div></div>' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">校超市管理系统</h6>' +
+                  '<p class="text-muted small mb-2">超市进销存、商品与流水台账</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="cs">导入校超市数据包</button>' +
+                '</div></div>' +
+                '<div class="col-md-6 col-xl-4"><div class="setting-card">' +
+                  '<h6 class="mb-1">实时教学运行</h6>' +
+                  '<p class="text-muted small mb-2">教师出勤、授课状态、班级运行数据</p>' +
+                  '<button class="btn btn-success btn-sm" data-dept="sj">导入实时教学数据包</button>' +
+                '</div></div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+    );
+    // 记住上次停留的选项页，刷新 / 重新进入后回到同一页
+    (function restoreSettingTab() {
+        var KEY = 'sj_settings_tab';
+        var saved = '';
+        try { saved = localStorage.getItem(KEY) || ''; } catch (e) { saved = ''; }
+        var $btn = (saved && /^#[A-Za-z0-9_-]+$/.test(saved))
+            ? $('#settingTabs button[data-bs-target="' + saved + '"]') : $();
+        $('#settingTabs button').removeClass('active').attr('aria-selected', 'false');
+        $('.tab-content > .tab-pane').removeClass('show active');
+        if ($btn.length && $(saved).length) {
+            $btn.addClass('active').attr('aria-selected', 'true');
+            $(saved).addClass('show active');
+        } else {
+            $('#settingTabs button').first().addClass('active');
+            $('.tab-content > .tab-pane').first().addClass('show active');
+        }
+        $('#settingTabs').on('shown.bs.tab', 'button[data-bs-target]', function () {
+            try { localStorage.setItem(KEY, $(this).attr('data-bs-target')); } catch (e2) {}
+        });
+    })();
+    new bootstrap.Tab($('#settingTabs button.active')[0]);
+
+    // ========== 学校信息：LOGO 上传压缩 + 保存 ==========
+    var pendingLogo = null;
+    $('#btn-school-logo').on('click', function () { $('#schoolLogoFile').click(); });
+    $('#schoolLogoFile').on('change', function (e) {
+        var file = e.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onerror = function () { try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e) { alert('文件读取失败，请重试'); } };
+        reader.onload = function (ev) {
+            var img = new Image();
+            img.onload = function () {
+                var canvas = document.createElement('canvas');
+                var maxW = 300, maxH = 300, w = img.width, h = img.height;
+                if (w > maxW || h > maxH) {
+                    var scale = Math.min(maxW / w, maxH / h);
+                    w = Math.round(w * scale); h = Math.round(h * scale);
+                }
+                canvas.width = w; canvas.height = h;
+                canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                pendingLogo = canvas.toDataURL('image/jpeg', 0.7);
+                $('#schoolLogoPreview').attr('src', pendingLogo);
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+    $('#btn-reset-logo').on('click', function () {
+        pendingLogo = 'tupian/xuexiaoLOGO.png';
+        $('#schoolLogoPreview').attr('src', '../tupian/xuexiaoLOGO.png');
+    });
+    $('#btn-save-school').on('click', function () {
+        var info = {
+            nameMM: $.trim($('#schoolNameMM').val()),
+            nameWA: $.trim($('#schoolNameWA').val()),
+            nameCN: $.trim($('#schoolNameCN').val())
+        };
+        if (!info.nameCN) { SJ.Utils.alert('中文校名不能为空', 'error'); return; }
+        if (pendingLogo !== null) info.logo = pendingLogo;
+        SJ.AdminGuard.requireAuth('修改学校信息/LOGO', function () {
+            SJ.saveSchool(info);
+            pendingLogo = null;
+            var $tip = $('#btn-save-school').after('<span id="saveSchoolTip" class="num-positive" style="font-size:13px;margin-left:12px;vertical-align:middle;">✓ 已保存，刷新页面即可全局生效</span>');
+            $('#saveSchoolTip').fadeOut(3500, function () { $(this).remove(); });
+        });
+    });
+
+    /* =============================================================
+     *  部门数据包合并导入（子系统 → 主系统）
+     *  规则：数组按 id / 业务键合并；对象按键深合并；不覆盖未包含的数据集
+     * ============================================================= */
+    function _isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+    // 收费标准表（FEE_TYPE_STD / FEE_STD）内层第一层是年级 id：{学期:{年级id:{类型:{金额}}}}。
+    // 导入/重建年级后年级 id 会变，旧键成孤儿 → 页面按学生 gradeId 查不到标准 → 应收被核实刷成 0。
+    // 这里按依赖段建立的 id 映射把键改到新 id 上，标准跟着人走（口径与财务子系统 remapSettingMapKeys 一致）。
+    var STD_GRADE_KEYS = { FEE_TYPE_STD: 1, FEE_STD: 1 };
+    function remapStdGradeKeys(map, obj) {
+        if (!_isObj(obj)) return;
+        Object.keys(obj).forEach(function (tk) {
+            var sub = obj[tk];
+            if (!_isObj(sub)) return;
+            var nsub = {};
+            Object.keys(sub).forEach(function (id) {
+                var nid = (map && map.grade && map.grade[String(id)] != null) ? String(map.grade[String(id)]) : String(id);
+                if (nsub[nid] === undefined) nsub[nid] = sub[id];
+            });
+            obj[tk] = nsub;
+        });
+    }
+    // 学期嵌套表（政教处台账等）内层的数组：按 id 合并，避免整学期被包内内容覆盖
+    function _mergeArraysById(a, b) {
+        var cur = Array.isArray(a) ? a.slice(0) : [];
+        var idx = {};
+        cur.forEach(function (r, i) { if (r && r.id != null) idx[String(r.id)] = i; });
+        (b || []).forEach(function (r) {
+            if (!r) return;
+            var i = r.id != null && idx[String(r.id)] !== undefined ? idx[String(r.id)] : -1;
+            if (i >= 0) cur[i] = r;
+            else { cur.push(r); if (r.id != null) idx[String(r.id)] = cur.length - 1; }
+        });
+        return cur;
+    }
+    // 年级 id → 名称（各系统 id 可能不同，用名称对齐班级）
+    var _GRADE_NAME = {};
+    // 班级 id → 名称（同理：兜底匹配必须按班级名称，不能按 id，各系统 id 不同）
+    var _CLASS_NAME = {};
+    // 同名兜底键：学号/工号对不上时，用「姓名 + 班级名」再认一次。
+    // 学生业务键是学号，本机早先手工录入 / Excel 导入的学号规则不同（甚至为空），
+    // 与包内同一个人对不上就会被判成「另一个人」而新增，人数直接翻倍（275 → 593）。
+    function _fbKey(k, r) {
+        if (!r) return '';
+        var nm = String(r.name || '').replace(/\s+/g, '');
+        if (!nm) return '';
+        /* 班级名跨年级重复（各年级都有「1班」），必须带年级名，否则同名学生串在一起，
+           候选一多就永远匹配不上，兜底等于失效。 */
+        if (k === 'STUDENTS') return 'N|' + nm + '|' + String(_GRADE_NAME[r.gradeId] || r.gradeId || '') + '|' + String(_CLASS_NAME[r.classId] || r.classId || '');
+        if (k === 'TEACHERS') return 'N|' + nm;
+        return '';
+    }
+    // 业务键：用于识别各系统中"同一条数据"（同一对象在不同系统里 id 可能不同）
+    var NAT_KEYS = {
+        GRADES: function (r) { return 'G|' + String(r.term || '') + '|' + String(r.name || '').trim(); },
+        SUBJECTS: function (r) { return 'SUB|' + String(r.name || '').trim(); },
+        POSITIONS: function (r) { return 'P|' + String(r.type || '') + '|' + String(r.name || '').trim(); },
+        TEACHERS: function (r) {
+            var no = r.teacherNo || r.empNo || '';
+            return 'T|' + (no ? 'no:' + String(no).trim() : 'nm:' + String(r.name || '').trim());
+        },
+        CLASSES: function (r) {
+            return 'C|' + String(r.term || '') + '|' + String(r.name || '').trim() + '|' + (_GRADE_NAME[r.gradeId] || r.gradeId || '');
+        },
+        STUDENTS: function (r) {
+            return 'S|' + (r.studentNo ? 'no:' + String(r.studentNo).trim()
+                : 'nm:' + String(r.name || '').trim() + '|' + String(r.classId || ''));
+        },
+        TEACHER_EVAL_ITEMS: function (r) { return 'TI|' + String(r.category || '') + '|' + String(r.name || '').trim(); },
+        CLASS_EVAL_ITEMS: function (r) { return 'CI|' + String(r.category || '') + '|' + String(r.name || '').trim(); },
+        TEACHER_EVAL_ROUNDS: function (r) { return 'RD|' + String(r.term || '') + '|' + String(r.name || '').trim(); },
+        CLASS_EVAL_ROUNDS: function (r) { return 'CRD|' + String(r.term || '') + '|' + String(r.name || '').trim(); },
+        TEACHER_ATTENDANCE: function (r) { return 'TA|' + r.term + '|' + r.month + '|' + r.teacherId; },
+        // 工资表：同名教职工（含代课/临时人员）同月可能各领一份，键必须带工号，否则后一条覆盖前一条丢明细
+        PAYROLL: function (r) { return 'PR|' + r.term + '|' + r.month + '|' + String(r.empNo || r.name || '').trim(); },
+        FEES: function (r) { return 'FE|' + String(r.term || '') + '|' + String(r.studentId || ''); },
+        MEAL_FEES: function (r) { return 'MF|' + r.term + '|' + r.month + '|' + r.studentId; },
+        TEACHER_EVAL_RECORDS: function (r) { return 'TER|' + r.term + '|' + r.roundId + '|' + r.teacherId + '|' + r.week; },
+        CLASS_EVAL_RECORDS: function (r) { return 'CER|' + r.term + '|' + r.roundId + '|' + r.classId; },
+        SCHEDULE_HOURS: function (r) { return 'SH|' + r.term + '|' + r.subjectId + '|' + r.gradeId; },
+        SCHEDULE_TIMETABLE: function (r) { return 'TT|' + String(r.term || '') + '|' + String(r.classId || '') + '|' + r.dayIndex + '|' + r.periodIndex; },
+        COURSES: function (r) { return 'CS|' + r.term + '|' + r.teacherId + '|' + r.classId + '|' + r.subjectId; },
+        DORM_ROOMS: function (r) { return 'RM|' + String(r.term || '') + '|' + String(r.building || '') + '|' + String(r.roomNo || ''); },
+        // 同一学生同学月的德育汇总、同周值周、同一床位：按业务键识别，避免与主系统已有记录并存成两条
+        MORAL_RECORDS: function (r) { return 'MR|' + String(r.term || '') + '|' + String(r.month || '') + '|' + String(r.studentId || ''); },
+        DORM_STAY_V1: function (r) { return 'DS|' + String(r.term || '') + '|' + String(r.studentId || '') + '|' + String(r.roomNo || '') + '|' + String(r.bedNo == null ? '' : r.bedNo); },
+        DORM_BEDS: function (r) { return 'DB|' + String(r.term || '') + '|' + String(r.studentId || '') + '|' + String(r.bedNo == null ? '' : r.bedNo); },
+        WEEK_DUTY_V1: function (r) { return 'WD|' + String(r.term || '') + '|' + String(r.week == null ? '' : r.week); },
+        WEEKEND_STAY: function (r) { return 'WS|' + String(r.term || '') + '|' + String(r.week == null ? '' : r.week); },
+        // 办公室子系统：监考/批改/考试类型/物资台账按业务键对齐，重复导入不翻倍
+        EXAM_TYPES: function (r) { return 'ET|' + String(r.name || '').trim(); },
+        EXAM_ROOMS: function (r) { return 'ER|' + String(r.term || '') + '|' + String(r.examName || '').trim(); },
+        INVIGILATION: function (r) { return 'IV|' + String(r.term || '') + '|' + String(r.examName || '').trim() + '|' + String(r.classId || ''); },
+        GRADING_TASKS: function (r) { return 'GT|' + String(r.term || '') + '|' + String(r.examName || '').trim() + '|' + String(r.classId || '') + '|' + String(r.subjectId || ''); },
+        OFFICE_ASSETS_V1: function (r) { return 'OA|' + String(r.code || r.id || '').trim(); },
+        SCHOOL_DOCS_V1: function (r) { return 'DOC|' + String(r.id || r.title || '').trim(); }
+    };
+    // 依赖型数据集：已存在时只补空字段，不覆盖主系统现有内容
+    var FILL_ONLY = { GRADES: 1, SUBJECTS: 1, TEACHERS: 1, CLASSES: 1, STUDENTS: 1, COURSES: 1,
+        TEACHER_EVAL_ITEMS: 1, CLASS_EVAL_ITEMS: 1, TEACHER_EVAL_ROUNDS: 1, CLASS_EVAL_ROUNDS: 1, DORM_ROOMS: 1 };
+    // 名册字段分两类（仅 STUDENTS / TEACHERS）：
+    //  身份档案字段：主系统已有内容优先，子系统包只补空、不覆盖（学号/姓名/联系方式/班级等）。
+    //  状态派生字段：随经办事实回写——包内有值即更新主系统；包内为空保留主系统。
+    //  住校/走读/学籍状态/类型/退宿备注由财务、政教经办后变化，必须能回灌主系统，
+    //  否则主系统名册停在旧状态，收费会按旧档次算。
+    var ROSTER_IDENTITY_FIELDS = {
+        studentNo: 1, empNo: 1, teacherNo: 1, name: 1, gender: 1, birthday: 1, enrollDate: 1,
+        guardianName: 1, guardianPhone: 1, nativePlace: 1, ethnicity: 1, householdAddress: 1, address: 1,
+        position: 1, gradeId: 1, classId: 1, photo: 1, idCard: 1, staffCat: 1, education: 1,
+        department: 1, phone: 1, hireDate: 1
+    };
+    var ROSTER_STATUS_FIELDS = {
+        status: 1, statusDate: 1, dropout: 1, dropoutDate: 1, returnDate: 1,
+        boarder: 1, remark: 1, dropoutNote: 1, dormExitDate: 1,
+        resign: 1, resignDate: 1
+    };
+    /* 收费档位依据：住校/走读(boarder)、类别类型(remark)。学杂费/伙食费的应收档位
+       按这两个字段判定，只由财务处包(cwc)或主系统本机备份回写；政教等非财务包
+       不得覆盖，否则收费页按被改动的档位重算，学杂费、伙食费金额会被带偏。 */
+    var FEE_CAT_FIELDS = { boarder: 1, remark: 1 };
+    function _isRosterKey(k) { return k === 'STUDENTS' || k === 'TEACHERS'; }
+    // 依赖集处理顺序（先人后事，保证 id 映射可用）
+    var DEP_ORDER = ['GRADES', 'SUBJECTS', 'TEACHERS', 'CLASSES', 'STUDENTS', 'COURSES',
+        'TEACHER_EVAL_ITEMS', 'CLASS_EVAL_ITEMS', 'TEACHER_EVAL_ROUNDS', 'CLASS_EVAL_ROUNDS', 'DORM_ROOMS'];
+    function _regMap(k, from, to, map) {
+        if (from === undefined || from === null) return;
+        var slot = { TEACHERS: 'teacher', CLASSES: 'cls', GRADES: 'grade', STUDENTS: 'stu',
+            TEACHER_EVAL_ITEMS: 'item', CLASS_EVAL_ITEMS: 'citem',
+            TEACHER_EVAL_ROUNDS: 'round', CLASS_EVAL_ROUNDS: 'cround', DORM_ROOMS: 'room' }[k];
+        if (slot) map[slot][String(from)] = to;
+    }
+    // 把引用字段从"子系统 id"改写为"主系统 id"
+    function _remapRec(k, r, map) {
+        if (!r) return;
+        if (r.teacherId != null && map.teacher[r.teacherId] != null) r.teacherId = map.teacher[r.teacherId];
+        if (r.evaluator && map.teacher[r.evaluator] != null) r.evaluator = map.teacher[r.evaluator];
+        if (r.headTeacherId && map.teacher[r.headTeacherId] != null) r.headTeacherId = map.teacher[r.headTeacherId];
+        if (r.classId && map.cls[r.classId] != null) r.classId = map.cls[r.classId];
+        if (r.gradeId && map.grade[r.gradeId] != null) r.gradeId = map.grade[r.gradeId];
+        if (r.studentId && map.stu[r.studentId] != null) r.studentId = map.stu[r.studentId];
+        if (r.roomId && map.room && map.room[r.roomId] != null) r.roomId = map.room[r.roomId];
+        if (r.roundId) {
+            var rm = (k === 'CLASS_EVAL_RECORDS') ? map.cround : map.round;
+            if (rm[r.roundId] != null) r.roundId = rm[r.roundId];
+        }
+        if (Array.isArray(r.dormHeadIds)) {
+            r.dormHeadIds = r.dormHeadIds.map(function (id) { return map.teacher[id] != null ? map.teacher[id] : id; });
+        }
+        if (Array.isArray(r.headTeacherIds)) {
+            r.headTeacherIds = r.headTeacherIds.map(function (id) { return map.teacher[id] != null ? map.teacher[id] : id; });
+        }
+        // 加减分明细（sj_score_records / teacher_salary_score_records）：ownerId 按 ownerType 改写
+        if (r.ownerId) {
+            if (String(r.ownerType || '') === 'teacher') {
+                if (map.teacher[r.ownerId] != null) r.ownerId = map.teacher[r.ownerId];
+            } else if (map.stu[r.ownerId] != null) {
+                r.ownerId = map.stu[r.ownerId];
+            }
+        }
+        if (r.scores && typeof r.scores === 'object' && !Array.isArray(r.scores)) {
+            // 班级评比用班级维度（citem），教师考核用教师维度（item），此前一律按 item 改写会丢分
+            var im = (k === 'CLASS_EVAL_RECORDS') ? (map.citem || {}) : (map.item || {});
+            var ns = {};
+            Object.keys(r.scores).forEach(function (id) { ns[im[id] != null ? im[id] : id] = r.scores[id]; });
+            r.scores = ns;
+        }
+        // 周末留校：内嵌 records[].studentId
+        if (Array.isArray(r.records)) {
+            r.records.forEach(function (x) {
+                if (x && x.studentId && map.stu[x.studentId] != null) x.studentId = map.stu[x.studentId];
+            });
+        }
+    }
+    // 各子系统对应的数据集（null = 导入包内全部数据集）
+    var DEPT_KEYS = {
+        // 办公室：旧独立版只用到名册/课务，新办公室系统还含监考、批改、物资台账与文档资料，
+        // 缺这些项会被 allow 过滤，表现为「导入成功但主系统查不到监考/批改/台账」。
+        office: ['SUBJECTS', 'TEACHERS', 'STUDENTS', 'CLASSES', 'GRADES', 'COURSES', 'TEACHER_ATTENDANCE',
+                 'SCHEDULE_HOURS', 'SCHEDULE_TIMETABLE', 'SCHEDULE_ROUTINE', 'SCHEDULE_TEMPLATE', 'TEACHER_EVAL_RECORDS',
+                 'EXAM_TYPES', 'EXAM_ROOMS', 'INVIGILATION', 'GRADING_TASKS', 'WEEK_DUTY_V1',
+                 'OFFICE_ASSETS_V1', 'SCHOOL_DOCS_V1', 'SCHOOL_DOC_CATS_V1',
+                 // 监考/批改的“配置类明细”：子系统按原始键导出，缺了会表现为
+                 // “监考安排导进去了，但场外监考、不监考、学科组长、不批改学科全丢了”
+                 'INVIG_OUTSIDE', 'INVIG_NOJOIN', 'GRADING_LEADS', 'GRADING_EXCLUDED',
+                 'sj_exam_invig_settings', 'WEEK_DUTY_SETTINGS_V1'],
+        jwc: ['SUBJECTS', 'COURSES', 'SCHEDULE_HOURS', 'SCHEDULE_TIMETABLE', 'SCHEDULE_ROUTINE', 'SCHEDULE_TEMPLATE',
+              'TEACHER_EVAL_ITEMS', 'TEACHER_EVAL_ROUNDS', 'TEACHER_EVAL_RECORDS', 'INVIGILATION', 'EXAM_ROOMS',
+              'GRADING_TASKS', 'EXAM_TYPES', 'TEACHERS', 'CLASSES', 'GRADES', 'STUDENTS', 'SCORES',
+              'TEXTBOOK_BOOKS_V1', 'INVIG_OUTSIDE', 'INVIG_NOJOIN', 'GRADING_LEADS', 'GRADING_EXCLUDED'],
+        // 政教处：除考核/评比/德育/宿舍外，补齐子系统实际使用的值周、台账、违纪、加减分明细等数据集，
+        // 否则子系统导出的这些数据会被 allow 过滤掉（表现为“导入了但页面没数据”）。
+        // 主系统 → 政教处：连同名册一起导出，子系统才能显示学生/教师姓名（否则只有 id）
+        zjc: ['GRADES', 'CLASSES', 'STUDENTS', 'TEACHERS', 'SUBJECTS', 'COURSES',
+              'TEACHER_EVAL_ITEMS', 'TEACHER_EVAL_ROUNDS', 'TEACHER_EVAL_RECORDS', 'CLASS_EVAL_ITEMS',
+              'CLASS_EVAL_RECORDS', 'DORM_ROOMS', 'DORM_BEDS', 'MORAL_RECORDS', 'DISCIPLINE_HANDLINGS', 'MORAL_CUSTOM_RULES',
+              'MORAL_LEDGER_V1', 'DORM_STAY_V1', 'DORM_ROOM_CFG_V1', 'DORM_MOVEMENTS', 'WEEKEND_STAY',
+              'WEEK_DUTY_V1', 'WEEK_DUTY_SETTINGS_V1', 'SCORE_RECORDS', 'TEACHER_DISCIPLINE_HANDLINGS',
+              'TEACHER_ATTENDANCE', 'teacher_salary_score_records',
+              // 职务字典、考试类型、排课结果与周课时：政教子系统一并带出，缺了主系统字典/课表对不上
+              'POSITIONS', 'EXAM_TYPES', 'SCHEDULE_TIMETABLE', 'SCHEDULE_HOURS',
+              'STUDENT_MOVEMENTS', 'FEES', 'RESUMES'],
+        // 财务处：台账管理（出入库台账 FIN_LEDGER_V1）与办公室考勤（TEACHER_ATTENDANCE）也是财务子系统的
+        // 业务数据，缺这两项会被 allow 过滤，表现为「导入成功但主系统查不到台账/考勤」。
+        // 财务处：除了钱，还必须带上名册基础数据。收费/伙食费/工资的每一行都靠学生 id、教师 id 关联，
+        // 只导财务表会出现“导入成功但收费明细显示未知学生、工资表姓名空白”。
+        // 学籍/住宿异动流水必须放行：退学/休学/转学/复学/开除、退宿转住校的状态由这些流水决定，
+        // 被白名单丢掉后主系统名册会一直停在旧的“在读/住校”，收费按旧档次算。
+        cwc: ['PAYROLL', 'FEES', 'FEE_STD', 'FEE_TYPE_STD', 'MEAL_FEES', 'MEAL_FEE_CATS', 'MEAL_FEE_STD',
+              'MEAL_FIN_INCOME', 'MEAL_FIN_EXPENSE', 'FIN_LEDGER', 'FIN_LEDGER_V1', 'TEACHER_ATTENDANCE',
+              'GRADES', 'CLASSES', 'STUDENTS', 'TEACHERS',
+              'STUDENT_MOVEMENTS', 'DORM_MOVEMENTS',
+              // 财务子系统本机顺带带出的基础字典/骨架与旁路台账，缺了主系统字典、校卡、成绩、考核对不上
+              'POSITIONS', 'SUBJECTS', 'EXAM_TYPES', 'COURSES', 'CARDS', 'WORK_CARDS', 'SCORES',
+              'TEACHER_EVAL_ITEMS', 'TEACHER_EVAL_ROUNDS', 'SCHOOL_DOC_CATS_V1'],
+        zwc: null,
+        cs: null,
+        sj: null
+    };
+    var DEPT_NAMES = { office: '办公室', jwc: '教务处', zjc: '政教处', cwc: '财务处', zwc: '总务处', cs: '校超市', sj: '实时教学运行' };
+    function mergeDeptPackage(pkg, allow, opts) {
+        var data = (pkg && pkg.data) || pkg || {};
+        var skip = { ADMIN: 1, ACCOUNTS: 1, LOGIN_FLAG: 1, LOGIN_USER: 1, CURRENT_TERM: 1, TERMS: 1, _schemaVersion: 1, _currentTerm: 1,
+            _exportTime: 1, _exportVersion: 1, _appVersion: 1, type: 1, version: 1, source: 1, exportedAt: 1, term: 1 };
+        /* 财务专属数据集：只由财务处包（cwc）或主系统本机备份（main）写入；其它部门包即使误带
+           （政教退宿空壳、本机残留的财务 sj_ 键等）也一律跳过，避免学杂费 / 伙食费金额、
+           收费标准、台账、工资被别部门数据覆盖串改。 */
+        var FINANCE_KEYS = {
+            FEES: 1, FEE_STD: 1, FEE_TYPE_STD: 1,
+            MEAL_FEES: 1, MEAL_FEE_CATS: 1, MEAL_FEE_STD: 1,
+            MEAL_FIN_INCOME: 1, MEAL_FIN_EXPENSE: 1,
+            FIN_LEDGER: 1, FIN_LEDGER_V1: 1, PAYROLL: 1
+        };
+        /* 超市专属数据集：只由校超市包（cs）或主系统本机备份（main）写入；其它部门包
+           （含财务包本机残留的超市台账）一律跳过，避免别部门超市商品台账混进主系统。 */
+        var SUPERMARKET_KEYS = {
+            SUPERMARKET_LEDGER: 1, SUPERMARKET_BATCHES: 1, SUPERMARKET_OVERRIDE: 1,
+            sj_supermarket_ledger: 1, sj_supermarket_ledger_batches: 1, sj_supermarket_ledger_override: 1
+        };
+        function _superKey(k) { return SUPERMARKET_KEYS[k] || SUPERMARKET_KEYS[SJ.KEYS[k]]; }
+        var _deptId = String((pkg && pkg.dept) || '');
+        if (!_deptId && pkg && pkg.source) {
+            var _src = String(pkg.source);
+            if (_src.indexOf('财务') >= 0) _deptId = 'cwc';
+            else if (_src.indexOf('学籍') >= 0 || _src.indexOf('主系统') >= 0) _deptId = 'main';
+            else if (_src.indexOf('政教') >= 0) _deptId = 'zjc';
+            else if (_src.indexOf('办公室') >= 0) _deptId = 'office';
+            else if (_src.indexOf('教务') >= 0) _deptId = 'jwc';
+            else if (_src.indexOf('总务') >= 0) _deptId = 'zwc';
+            else if (_src.indexOf('超市') >= 0) _deptId = 'cs';
+            else if (_src.indexOf('实时教学') >= 0) _deptId = 'sj';
+        }
+        var _finLock = !(_deptId === 'cwc' || _deptId === 'main');
+        var _superLock = !(_deptId === 'cs' || _deptId === 'main');
+
+        var added = 0, updated = 0, keys = 0, dangling = 0;
+        var nmMatched = 0, nmAmbig = 0, reNo = 0;
+        var failed = [];
+        var map = { teacher: {}, cls: {}, grade: {}, stu: {}, round: {}, item: {}, citem: {}, cround: {}, room: {} };
+        // ===== 学期名归一（必须在任何对齐之前做） =====
+        // 各子系统存的是短名「2026-2027第一学期」，主系统口径是「2026-2027学年第一学期」。
+        // 不归一会出现三类问题：
+        //   ① 年级/班级/学生按「学期|名称」对齐全部错位 → 导入一次就多出一整套年级（11 个变 33 个）；
+        //   ② 以学期为键的字典（收费标准等）变成两份，页面按归一后学期取值取不到；
+        //   ③ 页面按 normalizeTerm 过滤，长短名混存时“导入了却查不到”。
+        var NT = function (t) {
+            if (typeof SJ !== 'undefined' && SJ.Utils && typeof SJ.Utils.normalizeTerm === 'function') {
+                try { return SJ.Utils.normalizeTerm(t); } catch (e) { return String(t == null ? '' : t); }
+            }
+            return String(t == null ? '' : t);
+        };
+        if (pkg && typeof pkg === 'object' && 'term' in pkg) pkg.term = NT(pkg.term);
+        Object.keys(data).forEach(function (k) {
+            var v = data[k];
+            if (Array.isArray(v)) {
+                v.forEach(function (r) {
+                    if (!r || typeof r !== 'object' || !('term' in r)) return;
+                    var oldT = String(r.term == null ? '' : r.term);
+                    var newT = NT(oldT);
+                    r.term = newT;
+                    // 有些数据集的“名称”里嵌了学期（如考核轮次「2026-2027第一学期·期中考核」「2026-2027第一学期第15周值周」），
+                    // 只改 term 字段会导致业务键对不上，导入后同一轮次出现两条（短名一条、全名一条）。
+                    if (newT && oldT && newT !== oldT) {
+                        Object.keys(r).forEach(function (f) {
+                            if (f === 'term') return;
+                            var sv = r[f];
+                            if (typeof sv === 'string' && sv.indexOf(oldT) >= 0) r[f] = sv.split(oldT).join(newT);
+                        });
+                    }
+                });
+            } else if (_isObj(v)) {
+                var nv = {}, hit = false;
+                Object.keys(v).forEach(function (kk) {
+                    var nk = NT(kk);
+                    if (nk !== kk) hit = true;
+                    nv[nk] = v[kk];
+                });
+                if (hit) data[k] = nv;
+            }
+        });
+        // ===== 学期范围（可选）：只导一个学期 =====
+        // 数据包是整库快照，全量合并会把子系统里的历史/未来空骨架（2027-2030 各 11 个年级）一起落库。
+        // 过滤基准取「数据包所属学期」而不是「主系统当前学期」：导入别的学期的包时若按当前学期切，
+        // 会把整包数据切成空包，反而更危险。规则分三层，核心约束是「不能把明细的引用切掉」：
+        //   ① 跨学期共用档案（人、维度、学科、考试类型）一律不过滤，学生/教师记录一旦被切，
+        //      成绩、考勤、收费、床位里的 studentId 立刻变成死链（空白姓名）；
+        //   ② 其余数组记录，凡带 term 且不等于目标学期 → 丢弃；无 term 或 term 为空 → 保留（无从判断）；
+        //   ③ 以学期为键的对象（收费标准等）只留目标学期的那个键，多留会让同一份标准存两版。
+        var dropped = 0, scopeTerm = '';
+        if (opts && opts.termOnly) {
+            scopeTerm = (pkg && pkg.term) ? NT(pkg.term) : NT(SJ.Utils.getCurrentTerm());
+            var ARCHIVE = { TEACHERS: 1, STUDENTS: 1, SUBJECTS: 1, EXAM_TYPES: 1, POSITIONS: 1,
+                TEACHER_EVAL_ITEMS: 1, CLASS_EVAL_ITEMS: 1, MEAL_FEE_CATS: 1 };
+            if (scopeTerm) {
+                Object.keys(data).forEach(function (k) {
+                    var v = data[k];
+                    if (v === undefined || v === null) return;
+                    if (Array.isArray(v)) {
+                        if (ARCHIVE[k]) return;
+                        var kept = [];
+                        v.forEach(function (r) {
+                            if (!r || typeof r !== 'object') { kept.push(r); return; }
+                            if (!('term' in r)) { kept.push(r); return; }
+                            var t = NT(r.term);
+                            if (!t || t === scopeTerm) { kept.push(r); return; }
+                            dropped++;
+                        });
+                        if (kept.length || !v.length) data[k] = kept;
+                        else delete data[k];   // 整集都不属于该学期：整集跳过，不占数据集计数
+                    } else if (_isObj(v)) {
+                        var nv2 = {}, hitTermKey = false;
+                        Object.keys(v).forEach(function (kk) {
+                            if (/学年|学期|^\d{4}\s*-\s*\d{4}/.test(kk)) {
+                                hitTermKey = true;
+                                if (NT(kk) !== scopeTerm) { dropped++; return; }
+                            }
+                            nv2[kk] = v[kk];
+                        });
+                        if (hitTermKey && !Object.keys(nv2).length) delete data[k];
+                        else if (hitTermKey) data[k] = nv2;
+                    }
+                });
+            }
+        }
+        // 存储键 ↔ 逻辑键：子系统会把旁路配置按原始键（sj_exam_invig_outside 等）导出，
+        // 白名单按逻辑键（INVIG_OUTSIDE）登记，这里统一换算，避免“配置类明细被静默丢弃”。
+        var STORE2KEY = {};
+        Object.keys(SJ.KEYS || {}).forEach(function (kk) { if (SJ.KEYS[kk]) STORE2KEY[SJ.KEYS[kk]] = kk; });
+        function logicalKey(k) { return SJ.KEYS[k] ? k : (STORE2KEY[k] || k); }
+        function allowHas(k) {
+            if (!allow) return true;
+            return allow.indexOf(k) >= 0 || allow.indexOf(logicalKey(k)) >= 0;
+        }
+        // 年级名称表：主系统 + 数据包，用于跨系统对齐班级
+        _GRADE_NAME = {};
+        (SJ.Dao.list(SJ.KEYS.GRADES) || []).forEach(function (g) { if (g) _GRADE_NAME[g.id] = g.name; });
+        (data.GRADES || []).forEach(function (g) { if (g) _GRADE_NAME[g.id] = g.name; });
+        _CLASS_NAME = {};
+        (SJ.Dao.list(SJ.KEYS.CLASSES) || []).forEach(function (c) { if (c) _CLASS_NAME[String(c.id)] = String(c.name || '').trim(); });
+        (Array.isArray(data.CLASSES) ? data.CLASSES : []).forEach(function (c) { if (c) _CLASS_NAME[String(c.id)] = String(c.name || '').trim(); });
+        function has(k) {
+            if (data[k] === undefined || skip[k]) return false;
+            // 账号与登录态不随数据包迁移（与子系统导入侧一致）
+            if (/^(sj_login|sj_auth|sj_accounts|sj_admin|sj_remember|sj_auto_backup|sj_schema)/i.test(k)) return false;
+            if (k === 'teacher_salary_score_records') return true;
+            return !!(SJ.KEYS[k] || k.indexOf('sj_') === 0);
+        }
+        // —— 第一遍：依赖数据集（人/班级/维度/轮次）按业务键对齐，记录 id 映射 ——
+        DEP_ORDER.forEach(function (k) {
+            if (!has(k) || !Array.isArray(data[k])) return;
+            try {
+            var storeKey = SJ.KEYS[k];
+            var cur = SJ.Store.getJSON(storeKey);
+            if (!Array.isArray(cur)) cur = [];
+            var byKey = {};
+            cur.forEach(function (r, i) { if (r) { var nk = NAT_KEYS[k] && NAT_KEYS[k](r); if (nk) byKey[nk] = i; } });
+            /* 同名兜底索引：只有「姓名 + 班级」在本机唯一时才认，同班重名不猜 */
+            var fbIdx = {};
+            cur.forEach(function (r, i) {
+                var fk = _fbKey(k, r);
+                if (!fk) return;
+                if (!fbIdx[fk]) fbIdx[fk] = [];
+                fbIdx[fk].push(i);
+            });
+            var claimed = {};
+            data[k].forEach(function (r) {
+                if (!r) return;
+                _remapRec(k, r, map);
+                var nk = NAT_KEYS[k] && NAT_KEYS[k](r);
+                var idx = nk && byKey[nk] !== undefined ? byKey[nk] : -1;
+                if (idx < 0 && r.id != null) {
+                    for (var i = 0; i < cur.length; i++) { if (cur[i] && String(cur[i].id) === String(r.id)) { idx = i; break; } }
+                }
+                if (idx < 0) {
+                    var fk2 = _fbKey(k, r);
+                    var cand = fk2 ? (fbIdx[fk2] || []) : [];
+                    var pick = -1;
+                    for (var ci = 0; ci < cand.length; ci++) { if (!claimed[cand[ci]]) { pick = cand[ci]; break; } }
+                    if (pick >= 0 && cand.length === 1) {
+                        idx = pick;
+                        nmMatched++;
+                        /* 采纳包内的学号/工号：下次就能按编号直接对齐，不再反复走兜底 */
+                        var noF = (k === 'STUDENTS') ? 'studentNo' : 'teacherNo';
+                        if (r[noF] && String(cur[idx][noF] || '') !== String(r[noF])) { cur[idx][noF] = r[noF]; reNo++; }
+                    } else if (cand.length > 1) {
+                        nmAmbig++;
+                    }
+                }
+                if (idx >= 0) {
+                    claimed[idx] = 1;
+                    _regMap(k, r.id, cur[idx].id, map);
+                    var _roster = _isRosterKey(k);
+                    Object.keys(r).forEach(function (f) {
+                        if (f === 'id') return;
+                        var vEmpty = (r[f] === undefined || r[f] === null || r[f] === '');
+                        // 非财务包不回写收费档位依据（住校/走读、类别类型），保留主系统/财务现有值
+                        if (_finLock && _roster && FEE_CAT_FIELDS[f]) return;
+                        if (_roster && ROSTER_STATUS_FIELDS[f]) {
+                            // 状态派生字段：包内有值即回写主系统；包内为空保留主系统
+                            if (!vEmpty) cur[idx][f] = r[f];
+                            return;
+                        }
+                        // 身份档案及其它依赖集：主系统现有内容优先，只补空
+                        var cv = cur[idx][f];
+                        if (cv === undefined || cv === null || cv === '') cur[idx][f] = r[f];
+                    });
+                } else {
+                    cur.push(r);
+                    _regMap(k, r.id, r.id, map);
+                    added++;
+                }
+            });
+            SJ.Dao.save(storeKey, cur);
+            keys++;
+            } catch (e1) {
+                failed.push(k + '（' + (e1 && e1.message || e1) + '）');
+            }
+        });
+        // —— 预迁移：把本机原有收费标准表里的年级 id 键，按刚建立的映射改到本机当前年级 id ——
+        Object.keys(STD_GRADE_KEYS).forEach(function (k) {
+            var sk = SJ.KEYS[k];
+            if (!sk) return;
+            var v = SJ.Store.getJSON(sk);
+            if (!_isObj(v)) return;
+            remapStdGradeKeys(map, v);
+            SJ.Store.setJSON(sk, v);
+        });
+        // —— 第二遍：业务数据集（值周、考勤、财务等）按业务键合并 ——
+        Object.keys(data).forEach(function (k) {
+            if (!has(k) || DEP_ORDER.indexOf(k) >= 0) return;
+            if (_finLock && FINANCE_KEYS[k]) return;
+            if (_superLock && _superKey(k)) return;
+            if (!allowHas(k)) return;
+            try {
+            var storeKey = SJ.KEYS[k] || k;
+            var incoming = data[k];
+            var current = SJ.Store.getJSON(storeKey);
+            if (Array.isArray(incoming)) {
+                // 纯字符串数组（如文档分类 sj_school_doc_cats_v1）没有 id 可对齐，
+                // 按值去重合并，否则主系统原有 9 个分类 + 导入 9 个 = 18 个重复项。
+                if (incoming.length && typeof incoming[0] === 'string') {
+                    var sArr = Array.isArray(current) ? current.slice() : [];
+                    var seenV = {};
+                    sArr.forEach(function (x) { seenV[String(x)] = 1; });
+                    var addV = 0;
+                    incoming.forEach(function (x) {
+                        var sv = String(x == null ? '' : x);
+                        if (!sv || seenV[sv]) return;
+                        seenV[sv] = 1; sArr.push(x); addV++;
+                    });
+                    if (addV) { SJ.Dao.save(storeKey, sArr); added += addV; }
+                    keys++;
+                    return;
+                }
+                var cur = Array.isArray(current) ? current.slice() : [];
+                var keyFn = NAT_KEYS[k] || function (r) { return r && r.id != null ? 'ID|' + r.id : ''; };
+                var keyMap = {};
+                cur.forEach(function (r, i) { if (r) { var nk = keyFn(r); if (nk) keyMap[nk] = i; } });
+                incoming.forEach(function (r) {
+                    if (!r) return;
+                    _remapRec(k, r, map);
+                    var nk = keyFn(r);
+                    var idx = nk && keyMap[nk] !== undefined ? keyMap[nk] : -1;
+                    if (idx < 0 && r.id != null) {
+                        for (var i = 0; i < cur.length; i++) { if (cur[i] && String(cur[i].id) === String(r.id)) { idx = i; break; } }
+                    }
+                    if (idx >= 0) {
+                        r.id = cur[idx].id;
+                        // 字段级合并：包内有值的字段回写主系统；包内为空的字段不冲掉主系统已有值
+                        // （已缴金额、结算快照、人工备注等主系统独有内容不被空值覆盖）。
+                        Object.keys(r).forEach(function (f) {
+                            if (f === 'id') return;
+                            var v = r[f];
+                            if (v === undefined || v === null || v === '') return;
+                            cur[idx][f] = v;
+                        });
+                        updated++;
+                        keyMap[nk] = idx;
+                    } else {
+                        if (r.id != null && cur.some(function (x) { return x && String(x.id) === String(r.id); })) {
+                            r.id = SJ.Utils.genId('IMP');
+                        }
+                        cur.push(r);
+                        keyMap[nk] = cur.length - 1;
+                        added++;
+                    }
+                });
+                SJ.Dao.save(storeKey, cur);
+                keys++;
+            } else if (_isObj(incoming)) {
+                if (STD_GRADE_KEYS[k]) remapStdGradeKeys(map, incoming);
+                var base = _isObj(current) ? JSON.parse(JSON.stringify(current)) : {};
+                Object.keys(incoming).forEach(function (t) {
+                    var a = base[t], b = incoming[t];
+                    if (Array.isArray(a) && Array.isArray(b)) base[t] = _mergeArraysById(a, b);
+                    else if (_isObj(a) && _isObj(b)) base[t] = Object.assign({}, a, b);
+                    else base[t] = b;
+                });
+                SJ.Store.setJSON(storeKey, base);
+                keys++;
+            }
+            } catch (e2) {
+                failed.push(k + '（' + ((e2 && e2.message) || e2) + '）');
+            }
+        });
+        // —— 第三遍：年级自愈 ——
+        // 旧版只按年级名称对齐是否会漏掉学期，导致同名年级被合并到别的学期、
+        // 本学期页面 listByTerm 取不到年级而显示“-”。这里按学期补齐并回填引用。
+        (function healTermGrades() {
+            var pkgTerm = pkg.term || data._currentTerm || '';
+            if (!pkgTerm || !Array.isArray(data.GRADES)) return;
+            var all = SJ.Dao.list(SJ.KEYS.GRADES) || [];
+            var byId = {}, byTermName = {};
+            all.forEach(function (g) {
+                if (!g) return;
+                byId[String(g.id)] = g;
+                byTermName[String(g.term || '') + '|' + String(g.name || '').trim()] = g;
+            });
+            var nameOf = {};
+            data.GRADES.forEach(function (g) { if (g) nameOf[String(g.id)] = String(g.name || '').trim(); });
+            var needSave = false;
+            data.GRADES.forEach(function (g) {
+                if (!g) return;
+                var name = String(g.name || '').trim();
+                if (!name) return;
+                var t = String(g.term || pkgTerm);
+                var nk = t + '|' + name;
+                if (!byTermName[nk]) {
+                    var rec = {};
+                    Object.keys(g).forEach(function (f) { rec[f] = g[f]; });
+                    rec.term = t;
+                    if (rec.id && byId[String(rec.id)]) rec.id = SJ.Utils.genId('G');
+                    all.push(rec);
+                    byId[String(rec.id)] = rec;
+                    byTermName[nk] = rec;
+                    needSave = true;
+                }
+            });
+            if (needSave) SJ.Dao.save(SJ.KEYS.GRADES, all);
+            ['CLASSES', 'STUDENTS'].forEach(function (k) {
+                var list = SJ.Dao.list(SJ.KEYS[k]) || [];
+                var changed = false;
+                list.forEach(function (r) {
+                    if (!r || String(r.term || '') !== pkgTerm) return;
+                    var cur = r.gradeId ? byId[String(r.gradeId)] : null;
+                    if (cur && String(cur.term || '') === pkgTerm) return;
+                    var nm = cur ? String(cur.name || '').trim() : (nameOf[String(r.gradeId)] || '');
+                    if (!nm) return;
+                    var tgt = byTermName[pkgTerm + '|' + nm];
+                    if (tgt && String(tgt.id) !== String(r.gradeId)) { r.gradeId = tgt.id; changed = true; }
+                });
+                if (changed) SJ.Dao.save(SJ.KEYS[k], list);
+            });
+        })();
+        // —— 第四遍：德育事项日期规范化 + 按同月处置单违纪时间补齐 ——
+        // 子系统导出的 dates 可能是空串 / 单个字符串 / 数组三种形态，
+        // 页面按数组取值，字符串会让所有日期框变空，这里统一成数组并按处置单补日期。
+        (function fixMoralDates() {
+            var recs = SJ.Dao.list(SJ.KEYS.MORAL_RECORDS) || [];
+            if (!recs.length) return;
+            var dhByStu = {};
+            (SJ.Dao.list(SJ.KEYS.DISCIPLINE_HANDLINGS) || []).forEach(function (h) {
+                if (!h || !h.studentId || !h.violationDate) return;
+                var mo = parseInt(String(h.violationDate).slice(5, 7), 10) || 0;
+                var dk = String(h.studentId) + '|' + mo;
+                if (!dhByStu[dk] || String(h.violationDate) > dhByStu[dk]) dhByStu[dk] = String(h.violationDate);
+            });
+            var changed = false;
+            recs.forEach(function (r) {
+                if (!r) return;
+                var fallback = dhByStu[String(r.studentId) + '|' + (parseInt(r.month, 10) || 0)] || '';
+                ['deductions', 'additions'].forEach(function (f) {
+                    (r[f] || []).forEach(function (it) {
+                        if (!it) return;
+                        var ds = it.dates;
+                        if (typeof ds === 'string') ds = ds ? [ds] : [];
+                        if (!Array.isArray(ds)) ds = [];
+                        ds = ds.filter(function (x) { return !!x; });
+                        var n = parseInt(it.count, 10) || 1;
+                        if (fallback) { while (ds.length < n) ds.push(fallback); }
+                        if (JSON.stringify(ds) !== JSON.stringify(it.dates == null ? [] : it.dates)) {
+                            it.dates = ds;
+                            changed = true;
+                        }
+                    });
+                });
+            });
+            if (changed) SJ.Dao.save(SJ.KEYS.MORAL_RECORDS, recs);
+        })();
+        // —— 第四遍半：按学籍异动流水校正主名册当前状态 ——
+        // 财务/政教子系统办完退学/休学/转学/复学/开除后，流水已合并进主系统；
+        // 这里按每人最新一条异动回写主档 status/dropout/日期，口径与名册页「办理异动」一致，
+        // 避免主系统名册仍显示在读/住校，导致收费按旧档次算。
+        (function reconcileRosterFromMoves() {
+            var moves = SJ.Dao.list(SJ.KEYS.STUDENT_MOVEMENTS) || [];
+            if (!moves.length) return;
+            var byStu = {};
+            moves.forEach(function (m) {
+                if (!m || !m.studentId) return;
+                (byStu[String(m.studentId)] = byStu[String(m.studentId)] || []).push(m);
+            });
+            if (!Object.keys(byStu).length) return;
+            var list = SJ.Dao.list(SJ.KEYS.STUDENTS) || [];
+            var byId = {}, byNo = {};
+            list.forEach(function (s) {
+                if (!s) return;
+                byId[String(s.id)] = s;
+                var no = String(s.studentNo || '').trim();
+                if (no) byNo[no] = s;
+            });
+            var changed = false;
+            Object.keys(byStu).forEach(function (sid) {
+                var ms = byStu[sid].slice().sort(function (a, b) {
+                    return String(a.date || '').localeCompare(String(b.date || ''));
+                });
+                var latest = ms[ms.length - 1];
+                var s = byId[sid] || byNo[String(latest.studentNo || '').trim()];
+                if (!s) return;
+                var date = latest.date || '';
+                var patch = null;
+                if (latest.type === '退学') patch = { status: '退学', dropout: true, dropoutDate: date, statusDate: date };
+                else if (latest.type === '休学') patch = { status: '休学', statusDate: date };
+                else if (latest.type === '转学') patch = { status: '转学', statusDate: date };
+                else if (latest.type === '复学') patch = { status: '在读', dropout: false, dropoutDate: '', returnDate: latest.returnDate || '', statusDate: date };
+                else if (latest.type === '开除学籍') patch = { status: '开除', dropout: true, dropoutDate: date, statusDate: date };
+                if (!patch) return;
+                Object.keys(patch).forEach(function (f) { s[f] = patch[f]; });
+                changed = true;
+            });
+            if (changed) SJ.Dao.save(SJ.KEYS.STUDENTS, list);
+        })();
+        // —— 第五遍：旧 id 兜底修复 ——
+        // 子系统的名册若重导过，历史明细（宿舍在住名单、床位、加减分明细…）里的 studentId
+        // 还会指向已经不存在的旧 id。这些记录本身带着学号/工号，用它在主系统名册里重新对齐，
+        // 否则明细在页面上全是「未知学生 / 空白姓名」——数据其实在，只是引用断了。
+        var repairedRefs = 0;
+        (function repairLegacyRefs() {
+            var sById = {}, sByNo = {}, tById = {}, tByNo = {};
+            (SJ.Dao.list(SJ.KEYS.STUDENTS) || []).forEach(function (x) {
+                if (!x) return;
+                sById[String(x.id)] = 1;
+                var no = String(x.studentNo || '').trim();
+                if (no) sByNo[no] = x.id;
+            });
+            (SJ.Dao.list(SJ.KEYS.TEACHERS) || []).forEach(function (x) {
+                if (!x) return;
+                tById[String(x.id)] = 1;
+                var no = String(x.teacherNo || x.empNo || '').trim();
+                if (no) tByNo[no] = x.id;
+            });
+            Object.keys(data).forEach(function (k) {
+                if (!has(k) || !allowHas(k)) return;
+                if (_finLock && FINANCE_KEYS[k]) return;
+                if (_superLock && _superKey(k)) return;
+                var arr = data[k];
+                if (!Array.isArray(arr) || !arr.length || typeof arr[0] === 'string') return;
+                var storeKey = SJ.KEYS[k] || k;
+                var cur = SJ.Store.getJSON(storeKey);
+                if (!Array.isArray(cur)) return;
+                var byId = {};
+                cur.forEach(function (r, i) { if (r && r.id != null) byId[String(r.id)] = i; });
+                var changed = false;
+                arr.forEach(function (r) {
+                    if (!r || typeof r !== 'object') return;
+                    var idx = byId[String(r.id)];
+                    if (idx === undefined) return;
+                    var tgt = cur[idx];
+                    if (!tgt) return;
+                    var sno = String(r.studentNo || '').trim();
+                    if (tgt.studentId && sno && !sById[String(tgt.studentId)] && sByNo[sno] != null) {
+                        if (String(sByNo[sno]) !== String(tgt.studentId)) { tgt.studentId = sByNo[sno]; changed = true; repairedRefs++; }
+                    }
+                    var tno = String(r.teacherNo || r.empNo || '').trim();
+                    if (tgt.teacherId && tno && !tById[String(tgt.teacherId)] && tByNo[tno] != null) {
+                        if (String(tByNo[tno]) !== String(tgt.teacherId)) { tgt.teacherId = tByNo[tno]; changed = true; repairedRefs++; }
+                    }
+                });
+                if (changed) SJ.Dao.save(storeKey, cur);
+            });
+        })();
+        // 引用完整性检查：导入后仍找不到对应教师的记录数
+        var tIds = {};
+        (SJ.Dao.list(SJ.KEYS.TEACHERS) || []).forEach(function (t) { if (t && t.id != null) tIds[String(t.id)] = 1; });
+        (SJ.Dao.list(SJ.KEYS.TEACHER_ATTENDANCE) || []).forEach(function (r) {
+            if (r && r.teacherId != null && !tIds[String(r.teacherId)]) dangling++;
+        });
+        (SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || []).forEach(function (r) {
+            if (r && r.teacherId != null && !tIds[String(r.teacherId)]) dangling++;
+        });
+        return { added: added, updated: updated, keys: keys, dangling: dangling, failed: failed, repaired: repairedRefs,
+            nmMatched: nmMatched, nmAmbig: nmAmbig, reNo: reNo,
+            dropped: dropped, scopeTerm: scopeTerm };
+    }
+    var _pendingDept = '';
+    $(document).on('click', '[data-dept]', function () {
+        var dept = $(this).data('dept');
+        // 先鉴权再打开文件选择；未授权不进文件选择、不落库
+        SJ.AdminGuard.requireAuth('导入' + (DEPT_NAMES[dept] || dept) + '数据包', function () {
+            _pendingDept = dept;
+            $('#deptPkgFile').val('').click();
+        });
+    });
+    $('#deptPkgFile').on('change', function (e) {
+        var f = e.target.files && e.target.files[0];
+        var that = this;
+        if (!f || !_pendingDept) return;
+        var dept = _pendingDept, allow = DEPT_KEYS[dept];
+        var termOnly = $('#deptTermOnly').is(':checked');
+        var termText = function (t) { try { return SJ.Utils.termLabel ? SJ.Utils.termLabel(t) : t; } catch (x) { return t; } };
+        SJ.AdminGuard.requireAuth('导入' + (DEPT_NAMES[dept] || dept) + '数据包', function () {
+            var reader = new FileReader();
+            reader.onerror = function () { that.value = ''; try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e2) { alert('文件读取失败，请重试'); } };
+            reader.onload = function (evt) {
+                var pkg;
+                try { pkg = JSON.parse(evt.target.result); } catch (err) {
+                    that.value = '';
+                    SJ.Utils.alert('数据包格式错误：' + (err.message || err), 'error');
+                    return;
+                }
+                if (!SJ.DataPackage || typeof SJ.DataPackage.openDeptImport !== 'function') {
+                    that.value = '';
+                    SJ.Utils.alert('数据包模块未加载，请重启系统后再试。', 'error');
+                    return;
+                }
+                /* 与账号面板「导入数据包」共用同一套「确认导入」预览：
+                   先看数据集清单（非本部门可写项如实标“跳过”），再明确选择「合并导入」或「覆盖导入」，
+                   点「开始导入」后统一走数据包网关（按部门校验 + 业务白名单 + 名册/财务对账回滚）。 */
+                var reloadTop = function () {
+                    try {
+                        if (window.parent && window.parent !== window) { window.parent.location.reload(); }
+                        else { location.reload(); }
+                    } catch (e) { location.reload(); }
+                };
+                var opened = SJ.DataPackage.openDeptImport(pkg, f.name, dept, {
+                    onDone: function () { setTimeout(reloadTop, 300); },
+                    onReselect: function () {
+                        _pendingDept = dept;
+                        try { $('#deptPkgFile').val('').click(); } catch (e2) { }
+                    }
+                });
+                that.value = '';
+                if (!opened) return;
+            };
+            reader.readAsText(f);
+        });
+    });
+    // ===== 反向导出：主系统 → 子系统数据包（格式与子系统 importPkg 兼容） =====
+    /* 每个子系统能接受的数据集，必须与对方 data-package.js 的 SPEC / acceptKey 一致：
+       - 办公室/教务处/政教处/财务处 只认各自 SPEC + sj_* 原始键；
+       - 总务处/校超市/实时教学运行 只认各自 SPEC（逻辑名）。
+       导出过多无关数据集（以前 zwc/cs/sj 直接倒出主系统整库）既臃肿，也会让
+       「已导出 N 个数据集」与实际能导入的数量对不上；导出对方不认的键则会被静默丢弃。 */
+    var DEPT_EXPORT_KEYS = {
+        office: ['GRADES', 'SUBJECTS', 'TEACHERS', 'CLASSES', 'STUDENTS', 'COURSES',
+            'SCHEDULE_HOURS', 'SCHEDULE_ROUTINE', 'SCHEDULE_TEMPLATE', 'SCHEDULE_TIMETABLE',
+            'EXAM_TYPES', 'EXAM_ROOMS', 'INVIGILATION', 'GRADING_TASKS', 'TEACHER_ATTENDANCE',
+            'WEEK_DUTY_V1', 'INVIG_OUTSIDE', 'INVIG_NOJOIN', 'GRADING_LEADS', 'GRADING_EXCLUDED',
+            'OFFICE_ASSETS_V1', 'SCHOOL_DOCS_V1', 'SCHOOL_DOC_CATS_V1', 'sj_exam_invig_settings'],
+        jwc: ['GRADES', 'SUBJECTS', 'TEACHERS', 'CLASSES', 'STUDENTS', 'COURSES',
+            'SCHEDULE_HOURS', 'SCHEDULE_ROUTINE', 'SCHEDULE_TEMPLATE', 'SCHEDULE_TIMETABLE',
+            'EXAM_TYPES', 'EXAM_ROOMS', 'INVIGILATION', 'SCORES', 'TEACHER_EVAL_ITEMS',
+            'TEACHER_EVAL_ROUNDS', 'TEACHER_EVAL_RECORDS', 'TEXTBOOK_BOOKS_V1',
+            'INVIG_OUTSIDE', 'INVIG_NOJOIN', 'GRADING_LEADS', 'GRADING_EXCLUDED'],
+        zjc: ['GRADES', 'SUBJECTS', 'TEACHERS', 'CLASSES', 'STUDENTS', 'COURSES',
+            'TEACHER_EVAL_ITEMS', 'CLASS_EVAL_ITEMS', 'TEACHER_EVAL_ROUNDS', 'DORM_ROOMS',
+            'MORAL_RECORDS', 'SCORE_RECORDS', 'MORAL_CUSTOM_RULES', 'DISCIPLINE_HANDLINGS',
+            'TEACHER_DISCIPLINE_HANDLINGS', 'MORAL_LEDGER_V1', 'DORM_BEDS', 'DORM_STAY_V1',
+            'DORM_ROOM_CFG_V1', 'DORM_MOVEMENTS', 'WEEKEND_STAY', 'WEEK_DUTY_V1', 'WEEK_DUTY_SETTINGS_V1',
+            'CLASS_EVAL_RECORDS', 'TEACHER_EVAL_RECORDS', 'TEACHER_ATTENDANCE', 'POSITIONS', 'EXAM_TYPES',
+            'SCHEDULE_TIMETABLE', 'SCHEDULE_HOURS', 'SCHEDULE_ROUTINE', 'SCHEDULE_TEMPLATE', 'SCORES',
+            'RESUMES', 'STUDENT_MOVEMENTS', 'FEES', 'teacher_salary_score_records'],
+        cwc: ['GRADES', 'TEACHERS', 'CLASSES', 'STUDENTS', 'FEES', 'FEE_STD', 'FEE_TYPE_STD',
+            'MEAL_FEES', 'MEAL_FEE_STD', 'MEAL_FEE_CATS', 'MEAL_FIN_INCOME', 'MEAL_FIN_EXPENSE',
+            'FIN_LEDGER', 'FIN_LEDGER_V1', 'PAYROLL', 'TEACHER_ATTENDANCE'],
+        zwc: ['SCHOOL_ASSETS_V1', 'UNIFORM_ITEMS_V1', 'CANTEEN_ASSETS_V1', 'LIBRARY_BOOKS_V1'],
+        cs: ['SUPERMARKET_LEDGER', 'SUPERMARKET_BATCHES', 'SUPERMARKET_OVERRIDE'],
+        sj: ['GRADES', 'CLASSES', 'STUDENTS', 'TEACHERS', 'SUBJECTS', 'COURSES',
+            'SCHEDULE_HOURS', 'SCHEDULE_ROUTINE', 'SCHEDULE_TEMPLATE', 'SCHEDULE_TIMETABLE',
+            'WEEK_DUTY_V1', 'WEEK_DUTY_SETTINGS_V1', 'WEEKEND_STAY', 'DORM_STAY_V1']
+    };
+    function exportDeptPackage(dept) {
+        var sensitive = { ADMIN:1, ACCOUNTS:1, LOGIN_FLAG:1, LOGIN_USER:1, CURRENT_TERM:1, TERMS:1 };
+        var keys = DEPT_EXPORT_KEYS[dept] || [];
+        var data = {};
+        keys.forEach(function (k) {
+            if (sensitive[k]) return;
+            var storeKey = SJ.KEYS[k] || k;   // 独立业务键本身即存储键
+            if (!storeKey) return;
+            var v = SJ.Store.getJSON(storeKey);
+            if (v === null || v === undefined) return;
+            if (Array.isArray(v) && !v.length) return;
+            if (!Array.isArray(v) && typeof v === 'object' && !Object.keys(v).length) return;
+            data[k] = v;
+        });
+        // 空系统守卫：该部门业务数据集一个都没有时不生成数据包（放在下载之前）
+        var DICT_ONLY = { GRADES:1, SUBJECTS:1, EXAM_TYPES:1, POSITIONS:1, TEACHER_EVAL_ITEMS:1,
+            CLASS_EVAL_ITEMS:1, TEACHER_EVAL_ROUNDS:1, SCHEDULE_ROUTINE:1, SCHEDULE_TEMPLATE:1,
+            FEE_STD:1, FEE_TYPE_STD:1, MEAL_FEE_STD:1, MEAL_FEE_CATS:1, TERMS:1, CURRENT_TERM:1 };
+        var hasBiz = Object.keys(data).some(function (k) {
+            if (DICT_ONLY[k]) return false;
+            var v = data[k];
+            return Array.isArray(v) ? v.length > 0 : (v && typeof v === 'object' ? Object.keys(v).length > 0 : false);
+        });
+        if (!hasBiz) {
+            SJ.Utils.alert('当前主系统没有可导出给「' + (DEPT_NAMES[dept] || dept) + '」的业务数据（仅有基础字典或为空），请先在主系统中录入/导入该部门数据后再导出', 'warning');
+            return;
+        }
+        var pkg = {
+            type: 'sj-dept-package', version: 2,
+            dept: dept, app: '学校师生学籍管理系统',
+            source: '主系统（' + (DEPT_NAMES[dept] || dept) + '）',
+            exportedAt: new Date().toISOString(),
+            term: SJ.Utils.getCurrentTerm(),
+            data: data
+        };
+        var json = JSON.stringify(pkg, null, 2);
+        var deptLabel = DEPT_NAMES[dept] || dept;
+        var pkgName = deptLabel + '管理系统_数据包_' + new Date().toISOString().slice(0, 10) + '.json';
+        var okMsg = function (where) {
+            SJ.Utils.alert('已导出 ' + Object.keys(data).length + ' 个数据集到「' + where + '」，供「' + deptLabel + '」子系统导入', 'success');
+        };
+        /* 导出完成弹窗：与各页面/账户面板导出统一（✓ 导出完成 + 文件名/路径 + 打开所在文件夹/打开文件/关闭）。
+           设置面板以 iframe 嵌入时，借顶层窗口的弹窗与 NativeBridge，保证全窗口覆盖且按钮可用 */
+        var showDone = function (fileName, filePath) {
+            try {
+                if (window.parent && window.parent !== window && window.parent.SJ && window.parent.SJ.Utils && typeof window.parent.SJ.Utils.exportDone === 'function') {
+                    window.parent.SJ.Utils.exportDone(fileName, filePath);
+                    /* 系统设置面板遮罩 z-index 为 2147483000，导出完成弹窗默认 100000 会被压在下面，这里提到最顶层 */
+                    var pd = window.parent.document.getElementById('sj-export-done');
+                    if (pd) { pd.style.zIndex = '2147483647'; return; }
+                }
+            } catch (e) {}
+            if (SJ.Utils && typeof SJ.Utils.exportDone === 'function') {
+                SJ.Utils.exportDone(fileName, filePath);
+                try { var d = document.getElementById('sj-export-done'); if (d) d.style.zIndex = '2147483647'; } catch (e) {}
+                return;
+            }
+            okMsg(filePath || fileName);
+        };
+        /* 桌面端：静默写入 数据中心\当前学期\子系统数据包\（自动建目录），不弹保存框、不走浏览器下载 */
+        /* 系统设置面板以 iframe 嵌入主窗口时，preload 暴露的 NativeBridge 只挂在顶层窗口，这里向上取桥 */
+        var NB = window.NativeBridge;
+        if (!NB) {
+            try { if (window.parent && window.parent !== window) NB = window.parent.NativeBridge; } catch (e) { NB = null; }
+        }
+        if (NB && typeof NB.savePackage === 'function') {
+            var bytes = new TextEncoder().encode(json);
+            NB.savePackage(pkgName, bytes.buffer, '子系统数据包').then(function (res) {
+                if (res && res.ok) showDone(res.fileName || pkgName, res.path || '');
+                else SJ.Utils.alert('导出失败：' + ((res && res.msg) || '无法写入数据中心'), 'error');
+            }, function (err) {
+                SJ.Utils.alert('导出失败：' + ((err && err.message) || err), 'error');
+            });
+            return;
+        }
+        /* 浏览器环境兜底：仍走下载 */
+        var blob = new Blob([json], { type: 'application/json' });
+        SJ.FileSaver.save(blob, pkgName, { moduleKey: 'setting' }).then(function (ok) {
+            if (ok) okMsg(pkgName);
+        });
+    }
+    $(document).on('click', '#btn-export-dept-pkg', function () {
+        var dept = $('#exportDeptSel').val() || 'office';
+        exportDeptPackage(dept);
+    });
+
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

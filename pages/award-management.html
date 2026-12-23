@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * award-management.html  奖项管理（学生奖项 + 教师奖项 + 教师奖惩）
+ *
+ * Tab1 学生奖项：按成绩自动生成班级/年级/学校前三名，可备注、导出
+ * Tab2 教师奖项：基于课程管理 + 成绩数据，按中文类/缅文英文类/佤语类取前三
+ * Tab3 教师奖惩：按教职工薪酬制度核算每位教师奖惩金额
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>奖项管理 - 榮玲康胶队中小学师生学籍管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        .award-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--ds-sp-3)}
+        .award-card{background:var(--ds-bg-elev-2);border:1px solid var(--ds-line);border-radius:var(--ds-r-2);overflow:hidden}
+        .award-card-header{display:flex;align-items:center;gap:var(--ds-sp-2);padding:var(--ds-sp-3) var(--ds-sp-4);background:var(--ds-bg-elev-1);border-bottom:1px solid var(--ds-line)}
+        .award-rank-text{font-weight:700}
+        .award-card-body{padding:var(--ds-sp-3) var(--ds-sp-4)}
+        .award-person-info{display:flex;align-items:center;gap:var(--ds-sp-2);margin-bottom:var(--ds-sp-2)}
+        .award-person-avatar{width:44px;height:44px;border-radius:50%;background:var(--ds-accent);color:var(--ds-text-inv);display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
+        .award-person-photo{width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid var(--ds-line);flex-shrink:0}
+        .award-person-name{font-weight:600;line-height:1.3}
+        .award-person-meta{font-size:var(--ds-fs-xs);color:var(--ds-text-3)}
+        .award-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:6px var(--ds-sp-3);font-size:var(--ds-fs-xs);padding-top:var(--ds-sp-2);border-top:1px dashed var(--ds-line)}
+        .award-stats .stat-label{color:var(--ds-text-3)}
+        .award-stats .stat-val{font-weight:600}
+        .award-note-input{margin-top:var(--ds-sp-2)}
+        .award-section{margin-bottom:var(--ds-sp-5)}
+        .award-section-title{font-size:var(--ds-fs-lg);font-weight:700;color:var(--ds-text);border-left:3px solid var(--ds-accent);padding-left:var(--ds-sp-2);margin-bottom:var(--ds-sp-3);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--ds-sp-2)}
+        .group-header{background:var(--ds-bg-elev-1);padding:var(--ds-sp-2) var(--ds-sp-3);border-radius:var(--ds-r-1);font-size:var(--ds-fs-md);font-weight:600;margin:var(--ds-sp-4) 0 var(--ds-sp-2)}
+        .group-header:first-child{margin-top:0}
+        .empty-awards{text-align:center;padding:var(--ds-sp-7) var(--ds-sp-3);color:var(--ds-text-3)}
+        .reward-rules-box{background:var(--ds-bg-elev-1);border:1px solid var(--ds-line);border-radius:var(--ds-r-2);padding:var(--ds-sp-3) var(--ds-sp-4);margin-bottom:var(--ds-sp-4);font-size:var(--ds-fs-sm)}
+        .reward-rules-box .rules-title{font-weight:700;margin-bottom:var(--ds-sp-2);color:var(--ds-text)}
+        .reward-ruleset-hint{margin:var(--ds-sp-3) 0 var(--ds-sp-4);text-align:right;font-size:var(--ds-fs-xs);color:var(--ds-text-3)}
+        .reward-score-bar{display:inline-block;width:60px;height:8px;background:var(--ds-bg-sunken);border-radius:4px;overflow:hidden;vertical-align:middle;margin-left:6px}
+        .reward-score-fill{display:block;height:100%;background:var(--ds-accent)}
+        .tab-switch-btn{padding:6px 16px;border-radius:var(--ds-r-2);border:1px solid var(--ds-line);background:var(--ds-bg-elev-1);font-weight:600;color:var(--ds-text)}
+        .tab-switch-btn.active{background:var(--ds-accent);color:var(--ds-text-inv);border-color:var(--ds-accent)}
+        .award-actions{display:flex;flex-wrap:wrap;gap:var(--ds-sp-2);margin-bottom:var(--ds-sp-3)}
+        /* 顶部固定区：标题 + Tab + 导出 + 筛选条，压成两行紧凑布局 */
+        .award-head-fixed{position:sticky;top:0;z-index:60;background:var(--ds-bg);margin-top:calc(-1 * var(--ds-pad-y));padding:10px 0 8px;margin-bottom:var(--ds-sp-2);border-bottom:1px solid var(--ds-line);box-shadow:0 -80px 0 0 var(--ds-bg),0 10px 16px -14px rgba(0,0,0,.55)}
+        .award-head-fixed .award-page-head{margin-bottom:6px;align-items:center}
+        .award-head-fixed .page-title{font-size:var(--ds-fs-lg);margin:0;line-height:1.2}
+        .award-head-fixed .page-desc{font-size:var(--ds-fs-xs);line-height:1.2}
+        .award-filter-panel{border:0;background:transparent;padding:0;margin:0}
+        .award-filter-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .award-filter-label{font-size:var(--ds-fs-sm);color:var(--ds-text-3);white-space:nowrap;margin:0}
+        .award-filter-row .form-select{width:220px;min-width:0}
+        .award-filter-tip{font-size:var(--ds-fs-xs);color:var(--ds-text-3);flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .award-export-btn{white-space:nowrap}
+        .award-export-btn[disabled]{opacity:.45;cursor:not-allowed}
+        @media (max-width:768px){
+            .award-head-fixed{position:static;box-shadow:none;padding-top:2px}
+        }
+        /* ===== 奖状生成：全屏预览 + A3/A4 横向纸面 ===== */
+        .ac-overlay{position:fixed;inset:0;z-index:2200;display:flex;flex-direction:column;background:rgba(8,11,16,.9)}
+        .ac-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;background:var(--ds-bg-elev-1);border-bottom:1px solid var(--ds-line);color:var(--ds-text);flex:0 0 auto}
+        .ac-bar .ac-title{font-weight:700;font-size:var(--ds-fs-md);margin-right:auto}
+        .ac-bar .ac-meta{font-size:var(--ds-fs-xs);color:var(--ds-text-3)}
+        .ac-view{flex:1 1 auto;overflow:auto;padding:22px;display:flex;justify-content:center;align-items:flex-start}
+        .ac-stage{flex:0 0 auto;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+        .ac-page{background:#fff;color:#1a1a1a;box-sizing:border-box;position:relative;display:flex;flex-direction:column;transform-origin:top left;
+                 font-family:"Source Han Serif SC","Noto Serif SC","Songti SC","SimSun",serif}
+        .ac-page.a4{--cw:297mm;--ch:210mm;width:297mm;height:210mm}
+        .ac-page.a3{--cw:420mm;--ch:297mm;width:420mm;height:297mm}
+        .ac-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}
+        /* 自备透明底叠加图：位于底纹之上、正文之下 */
+        .ac-layer{position:absolute;z-index:0;pointer-events:none}
+        .ac-layer.m-full{inset:0;width:100%;height:100%;object-fit:contain}
+        .ac-layer.m-top{top:1.6%;left:50%;transform:translateX(-50%);width:72%;height:auto}
+        .ac-layer.m-bottom{bottom:1.6%;left:50%;transform:translateX(-50%);width:72%;height:auto}
+        .ac-layer.m-center{left:50%;top:50%;transform:translate(-50%,-50%);width:62%;height:auto}
+        /* 导出透明底：纸面、底纹、叠加图一并镂空，只留字与章 */
+        .ac-page.is-trans{background:transparent!important;box-shadow:none!important}
+        .ac-page.is-trans .ac-bg,.ac-page.is-trans .ac-layer{display:none!important}
+        /* 有底纹时内容往里收，避开底纹四角花纹 */
+        .ac-page.has-bg .ac-frame{padding:calc(var(--ch)*.06) calc(var(--cw)*.058) calc(var(--ch)*.06)}
+        .ac-page.has-bg .ac-sign{padding-right:calc(var(--cw)*.098)}
+        .ac-frame{position:absolute;inset:calc(var(--ch)*.035);z-index:1;border:0;padding:calc(var(--ch)*.045) calc(var(--cw)*.04) calc(var(--ch)*.04);
+                  display:flex;flex-direction:column;justify-content:center;box-sizing:border-box}
+        .ac-frame::after{content:"";position:absolute;inset:calc(var(--ch)*.007);display:none;pointer-events:none}
+        .ac-head-img{display:flex;justify-content:center;align-items:center;margin-bottom:calc(var(--ch)*.008)}
+        .ac-head-img img{width:62%;height:auto;display:block}
+        .ac-school{text-align:center;font-size:calc(var(--ch)*.048);letter-spacing:.16em;font-weight:700;color:#1a1a1a}
+        .ac-term{text-align:center;font-size:calc(var(--ch)*.017);letter-spacing:.12em;color:#7a7a7a;margin-top:calc(var(--ch)*.004)}
+        .ac-title{text-align:center;font-size:calc(var(--ch)*.078);font-weight:700;letter-spacing:.3em;color:#b3261e;margin:calc(var(--ch)*.022) 0 calc(var(--ch)*.02);text-indent:.3em}
+        .ac-body{font-size:calc(var(--ch)*.0275);line-height:2.05;text-align:justify;text-indent:2em;padding:calc(var(--ch)*.01) calc(var(--cw)*.03) 0;flex:0 0 auto}
+        .ac-body .ac-name{font-weight:700}
+        /* 填空线：整段共用一条下边框，字底留出呼吸量，笔画不压线 */
+        .ac-body .ac-fill{display:inline-block;line-height:1.25;border-bottom:1px solid currentColor;
+            padding:0 .02em .06em;text-indent:0}
+        .ac-sign{text-align:right;font-size:calc(var(--ch)*.022);line-height:1.95;margin-top:calc(var(--ch)*.05);padding:0 calc(var(--cw)*.075) calc(var(--ch)*.02) 0;color:#1a1a1a}
+        .ac-sign-in{display:inline-block;text-align:center;position:relative;font-weight:700;letter-spacing:.02em}
+        .ac-sign-in > div{font-weight:700}
+        .ac-seal-img{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:calc(var(--ch)*.19);height:auto;
+                     opacity:.45;pointer-events:none}
+        /* 蓝头配套：标题跟蓝，红头保持正红（程序不画边框线，边框以自备模板底纹为准） */
+        .ac-page.is-blue .ac-title{color:#1c4f8f}
+        .ac-page.is-blue .ac-head-img img{filter:none}
+        .ac-tool-label{font-size:var(--ds-fs-xs);color:var(--ds-text-3);margin-left:4px}
+        .ac-date-input{width:152px;height:31px;padding:2px 8px;border:1px solid var(--ds-line);border-radius:var(--ds-r-2);
+                       background:var(--ds-input-bg);color:var(--ds-text);font-size:var(--ds-fs-sm)}
+        .ac-date-input::-webkit-calendar-picker-indicator{filter:invert(.7)}
+        .ac-date-input{color-scheme:dark}                 /* 原生下拉面板跟深色主题走，不出白底 */
+        .ac-date-input.ac-bg-select{width:104px;padding-right:22px}   /* 收起时只显示“自动”，下拉面板仍按最长选项展开 */
+        .ac-date-input.ac-pick{width:200px}
+        .ac-pick option:disabled{color:#8b96a3}
+        .ac-pick option.ac-pick-sub{color:#6b7885;font-size:12px}
+        .ac-date-input.ac-layer-pos{width:132px}
+        .ac-date-pop{position:fixed;z-index:2147483000;display:none;gap:6px;align-items:center;width:max-content;white-space:nowrap;
+            padding:10px 12px;border:1px solid var(--ds-line);border-radius:8px;
+            background:var(--ds-bg-elev-1,#141a22);box-shadow:0 10px 28px rgba(0,0,0,.5)}
+        .ac-date-pop.open{display:flex}
+        .ac-date-pop>*{flex:0 0 auto}
+        .ac-date-pop .ac-date-input{width:150px}
+        select.ac-date-input{width:218px;padding:2px 6px}
+        select.ac-date-input option{background:var(--ds-bg-elev-2);color:var(--ds-text)}
+        @media (max-width:768px){ .ac-view{padding:10px} }
+
+        /* 打印预览浮层 + A4 白纸（预览屏内规则；纸面恒为白底黑字，与主题无关） */
+        .print-preview-overlay{position:fixed;inset:0;z-index:2000;display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;overflow:auto}
+        .print-preview-container{display:flex;flex-direction:column;background:#fff;border-radius:var(--ds-r-2);box-shadow:var(--ds-sh-3)}
+        .print-preview-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;flex-shrink:0}
+        .print-preview-body{padding:24px;overflow:auto;display:flex;justify-content:center;flex-direction:column;align-items:center;gap:16px}
+        .print-paper{background:#fff;color:#111;width:210mm;min-height:297mm;padding:12mm 14mm;margin:0 auto;box-sizing:border-box}
+        .award-certificate{background:#fff;color:#111}
+        .cert-letterhead{display:flex;align-items:center;gap:24px;margin-bottom:18px}
+        .cert-letterhead img{max-width:var(--ds-col-w-280);height:auto}
+        .cert-title{text-align:center;font-size:26pt;font-weight:700;letter-spacing:6pt;color:#d32f2f;margin:26px 0 20px}
+        .cert-body{font-size:15pt;line-height:2.2;text-indent:2em;color:#111}
+        .cert-footer{margin-top:42px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:14pt;color:#111}
+        .print-paper table{width:100%;border-collapse:collapse;font-size:13px}
+        .print-paper table th,.print-paper table td{border:1px solid #333;padding:5px 6px;text-align:center;color:#111;background:#fff}
+        .print-paper table thead th{font-weight:700;background:#f2f2f2}
+        @media print{.no-print{display:none!important}}
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/doc-assets.js"></script>
+<script src="../assets/js/cert-bg.js?v=20261205a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/html2canvas.min.js"></script>
+<script src="../assets/lib/jszip.min.js"></script>
+<script src="../assets/lib/jspdf.umd.min.js"></script>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('award', { title: '奖项管理', breadcrumb: '系统首页 / 奖项管理' });
+    var esc = SJ.Utils.escape;
+
+    // ============ 公共数据 ============
+    var currentTerm = SJ.Utils.getCurrentTerm();
+    var grades, classes, students, teachers, subjects, examTypes, courses, scores;
+
+    function reloadBaseData() {
+        currentTerm = SJ.Utils.getCurrentTerm();
+        grades = SJ.Dao.listByTerm(SJ.KEYS.GRADES, currentTerm) || [];
+        classes = SJ.Dao.listByTerm(SJ.KEYS.CLASSES, currentTerm) || [];
+        // 退学学生不参与评奖
+        students = (SJ.Dao.listByTerm(SJ.KEYS.STUDENTS, currentTerm) || [])
+            .filter(function (s) { return !s.dropout; });
+        teachers = SJ.Dao.list(SJ.KEYS.TEACHERS) || [];
+        subjects = (SJ.Dao.list(SJ.KEYS.SUBJECTS) || [])
+            .filter(function (s) { return s.enabled !== false && !s.noExam; })
+            .sort(function (a, b) { return (a.sort || 99) - (b.sort || 99); });
+        examTypes = (SJ.Dao.list(SJ.KEYS.EXAM_TYPES) || [])
+            .filter(function (et) { return et.enabled !== false; })
+            .sort(function (a, b) { return (a.sort || 99) - (b.sort || 99); });
+        courses = SJ.Dao.list(SJ.KEYS.COURSES) || [];
+        scores = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+    }
+    reloadBaseData();
+
+    // 学科分类（教师奖项三大类）
+    var SUBJECT_CATEGORIES = [
+        {
+            key: 'CN',
+            name: '中文类',
+            badge: 't-cn',
+            color: 'var(--ds-danger)',
+            description: '主科（语文/数学）、副科（科学/道法等）、文艺、体育、其他 等中文授课科目',
+            matchSubject: function (subjectName, subjectType) {
+                // 先按学科名排除佤语 / 佤数 / 缅文 / 英文
+                var nonCN = ['佤语', '佤数', '佤文', '缅文', '英文'];
+                if (nonCN.indexOf(subjectName) >= 0) return false;
+                // 再按学科分类匹配：主科 / 副科 / 国语(中文授课如缅文属国语但上面已排除) / 文艺 / 体育 / 其他
+                var cnTypes = ['主科', '副科', '文艺', '体育', '其他', '主科', '综合', '艺体'];
+                // 国语类仅当名称不在nonCN列表时归入中文（极少见，兜底）
+                if (cnTypes.indexOf(subjectType) >= 0) return true;
+                // 兜底：只要不属于下面两类就归中文
+                return !(this._isWA(subjectName, subjectType) || this._isMMEN(subjectName, subjectType));
+            },
+            _isWA: function (n, t) { return n === '佤语' || n === '佤数' || n === '佤文' || t === '民族' || t === '民族语'; },
+            _isMMEN: function (n, t) {
+                if (n === '缅文' || n === '英文') return true;
+                return t === '外语';
+            }
+        },
+        {
+            key: 'MM_EN',
+            name: '缅文/英文类',
+            badge: 't-mm',
+            color: 'var(--ds-accent)',
+            description: '缅文（国语）、英文（外语）等外语科目',
+            matchSubject: function (subjectName, subjectType) {
+                if (subjectName === '缅文' || subjectName === '英文') return true;
+                // 学科分类为"外语"时归入此类
+                if (subjectType === '外语') return true;
+                return false;
+            }
+        },
+        {
+            key: 'WA',
+            name: '佤语类',
+            badge: 't-wa',
+            color: 'var(--ds-ok)',
+            description: '佤语、佤数等民族语言（学科分类：民族）',
+            matchSubject: function (subjectName, subjectType) {
+                if (subjectName === '佤语' || subjectName === '佤数' || subjectName === '佤文') return true;
+                // 学科分类为"民族"（或兼容旧"民族语"）归入此类
+                if (subjectType === '民族' || subjectType === '民族语') return true;
+                return false;
+            }
+        }
+    ];
+
+    var activeTab = 'student'; // student | teacher | reward
+    // ============ 页面骨架 ============
+    // 顶部固定区（标题 + Tab + 导出 + 筛选条）与结果区分离，滚动只滚结果
+    $content.html(
+        '<div class="award-head-fixed no-print">' +
+          '<div class="page-header award-page-head">' +
+            '<div class="page-head-text">' +
+              '<h1 class="page-title">奖项管理</h1>' +
+              '<p class="page-desc">整理归纳学生与教师的各项奖项排名</p>' +
+            '</div>' +
+            '<div class="ds-head-actions award-toolbar-tabs">' +
+              '<button class="tab-switch-btn active" data-tab="student" id="tab-stu-btn">学生奖项</button>' +
+              '<button class="tab-switch-btn" data-tab="teacher" id="tab-tea-btn">教师奖项</button>' +
+              '<button class="tab-switch-btn" data-tab="reward" id="tab-rwd-btn">教师奖惩</button>' +
+              '<button class="btn btn-outline-success btn-sm award-export-btn" id="btn-award-export" disabled><i class="bi bi-file-earmark-excel"></i><span>导出名单（Excel）</span></button>' +
+              '<button class="btn btn-outline-secondary btn-sm award-export-btn" id="btn-award-cert" disabled><i class="bi bi-award"></i><span>生成奖状</span></button>' +
+            '</div>' +
+          '</div>' +
+
+          // ---- 学生奖项 筛选条 ----
+          '<div class="panel award-filter-panel" id="stu-filter">' +
+            '<div class="award-filter-row">' +
+              '<span class="award-filter-label">考试类型</span>' +
+              '<select class="form-select form-select-sm" id="s-award-exam-name"></select>' +
+              '<button class="btn btn-primary btn-sm" id="btn-stu-calc">自动计算学生排名</button>' +
+            '</div>' +
+          '</div>' +
+
+          // ---- 教师奖项 筛选条 ----
+          '<div class="panel award-filter-panel" id="tea-filter" style="display:none;">' +
+            '<div class="award-filter-row">' +
+              '<span class="award-filter-label">考试类型</span>' +
+              '<select class="form-select form-select-sm" id="t-award-exam-name"></select>' +
+              '<button class="btn btn-primary btn-sm" id="btn-tea-calc">自动计算教师排名</button>' +
+              '<span id="teacher-calc-tip" class="award-filter-tip" style="display:none;"></span>' +
+            '</div>' +
+          '</div>' +
+
+          // ---- 教师奖惩 筛选条 ----
+          '<div class="panel award-filter-panel" id="rwd-filter" style="display:none;">' +
+            '<div class="award-filter-row">' +
+              '<span class="award-filter-label">考试类型</span>' +
+              '<select class="form-select form-select-sm" id="r-award-exam-name"></select>' +
+              '<button class="btn btn-primary btn-sm" id="btn-rwd-calc">自动核算教师奖惩</button>' +
+              '<span id="reward-calc-tip" class="award-filter-tip" style="display:none;"></span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        // ---- 结果区（三块，跟随 Tab 切换显示）----
+        '<div id="student-results">' +
+          '<div class="empty-awards">' +
+            '<div>请选择考试类型，然后点击“自动计算学生排名”</div>' +
+            '<div class="text-muted" style="font-size:12px;margin-top:6px;">将生成各班前三名、各年级前三名及学校前三名</div>' +
+          '</div>' +
+        '</div>' +
+        '<div id="teacher-results" style="display:none;">' +
+          '<div class="empty-awards">' +
+            '<div>请选择考试类型，然后点击“自动计算教师排名”</div>' +
+            '<div class="text-muted" style="font-size:12px;margin-top:6px;">将按 <b>中文类</b> / <b>缅文/英文类</b> / <b>佤语类</b> 三大类学科，各取前三名教师</div>' +
+            '<div class="text-muted" style="font-size:12px;margin-top:4px;">请先到 <a href="course-management.html" target="_blank">课程管理</a> 中维护教师授课信息，否则无法计算教师排名</div>' +
+          '</div>' +
+        '</div>' +
+        '<div id="reward-results" style="display:none;">' +
+          '<div class="empty-awards">' +
+            '<div>请选择考试类型，然后点击“自动核算教师奖惩”</div>' +
+            '<div class="text-muted" style="font-size:12px;margin-top:6px;">将按教师所授学科（主科 / 副科、缅、佤、英）的学生平均分，对照《教职工薪酬制度》的奖惩标准核算每位教师的奖惩金额</div>' +
+          '</div>' +
+        '</div>'
+    );
+
+    // ============ Tab 切换 ============
+    function switchAwardTab(tab) {
+        if (tab !== 'teacher' && tab !== 'reward') tab = 'student';
+        var key = tab === 'teacher' ? 'tea' : (tab === 'reward' ? 'rwd' : 'stu');
+        $('.tab-switch-btn').removeClass('active').filter('[data-tab="' + tab + '"]').addClass('active');
+        activeTab = tab;
+        $('#stu-filter, #tea-filter, #rwd-filter').hide();
+        $('#student-results, #teacher-results, #reward-results').hide();
+        $('#' + key + '-filter').show();
+        $('#' + tab + '-results').show();
+        syncExportBtn();
+    }
+    function syncExportBtn() {
+        var done = activeTab === 'teacher' ? awardDone.tea : (activeTab === 'reward' ? awardDone.rwd : awardDone.stu);
+        $('#btn-award-export').prop('disabled', !done);
+        // 教师奖惩只出核算表，不生成奖状
+        $('#btn-award-cert').prop('disabled', !done || activeTab === 'reward');
+    }
+    $content.on('click', '.tab-switch-btn', function () {
+        switchAwardTab($(this).data('tab'));
+        saveAwardUi();
+    });
+
+    // ============ 界面状态记忆（刷新后保留 Tab / 考试类型 / 结果，只刷新内容）============
+    var AWARD_UI_KEY = 'sj_award_ui_state';
+    var awardDone = { stu: false, tea: false, rwd: false };
+
+    function loadAwardUi() {
+        try {
+            var s = JSON.parse(localStorage.getItem(AWARD_UI_KEY) || 'null');
+            if (!s || s.term !== currentTerm) return null;   // 换学期视为新场景，从头开始
+            return s;
+        } catch (e) { return null; }
+    }
+    function saveAwardUi() {
+        try {
+            localStorage.setItem(AWARD_UI_KEY, JSON.stringify({
+                term: currentTerm,
+                tab: activeTab,
+                stu: { exam: $('#s-award-exam-name').val() || '', done: awardDone.stu },
+                tea: { exam: $('#t-award-exam-name').val() || '', done: awardDone.tea },
+                rwd: { exam: $('#r-award-exam-name').val() || '', done: awardDone.rwd }
+            }));
+        } catch (e) {}
+    }
+    // 静默计算：恢复现场时不弹“暂无数据”之类的提示
+    function silentCalc(fn) {
+        var old = SJ.Utils.alert;
+        SJ.Utils.alert = function () {};
+        try { return fn(); } finally { SJ.Utils.alert = old; }
+    }
+
+    // ============ 初始化下拉（公用）============
+    function getExamNamesByTerm(term) {
+        var names = {};
+        scores.forEach(function (sc) {
+            if (term && sc.term !== term) return;
+            if (sc.examName) names[sc.examName] = true;
+        });
+        // 按 examTypes 的 sort 值排序，期末考试排在最后
+        var sorted = examTypes.map(function (et) { return et.name; }).filter(function (n) { return names[n]; });
+        // 成绩中有但 examTypes 中没有的（如历史遗留名称），追加到末尾
+        Object.keys(names).forEach(function (n) {
+            if (sorted.indexOf(n) < 0) sorted.push(n);
+        });
+        return sorted;
+    }
+
+    function populateExamName(selId, term) {
+        var names = getExamNamesByTerm(term);
+        var opt = '<option value="" disabled selected hidden>— 请选择考试类型 —</option>';
+        names.forEach(function (n) { opt += '<option value="' + esc(n) + '">' + esc(n) + '</option>'; });
+        $(selId).html(opt);
+    }
+
+    // 学期统一使用顶部栏全局学期（currentTerm），页面内不再单独选择
+    populateExamName('#s-award-exam-name', currentTerm);
+    populateExamName('#t-award-exam-name', currentTerm);
+    (function populateRewardExamName() {
+        var names = getExamNamesByTerm(currentTerm).filter(function (n) { return /期中|期末/.test(n); });
+        var opt = '<option value="" disabled selected hidden>— 请选择期中或期末考试 —</option>';
+        names.forEach(function (n) { opt += '<option value="' + esc(n) + '">' + esc(n) + '</option>'; });
+        $('#r-award-exam-name').html(opt);
+    })();
+
+    $content.on('change', '#r-award-exam-name', function () {
+        $('#reward-calc-tip').hide();
+    });
+
+    // ===============================
+    //   第一部分：学生奖项（原逻辑）
+    // ===============================
+    var currentStudentResult = null;
+
+    function pickTop3(arr, totalOrder) {
+        var sorted = arr.slice().sort(function (a, b) {
+            if (b.avg !== a.avg) return b.avg - a.avg;
+            if (b.total !== a.total) return b.total - a.total;
+            return (a.no || '').localeCompare(b.no || '');
+        });
+        var top3 = sorted.slice(0, 3);
+        top3.forEach(function (r, i) {
+            if (i > 0) {
+                var prev = top3[i - 1];
+                r._tieRank = (prev.avg === r.avg && prev.total === r.total) ? (prev._tieRank || i) : (i + 1);
+            } else {
+                r._tieRank = 1;
+            }
+        });
+        return top3;
+    }
+
+    function calcStudentAwards(term, examName) {
+        if (!term) { SJ.Utils.alert('请选择学期'); return null; }
+        if (!examName) { SJ.Utils.alert('请选择考试类型'); return null; }
+        var scope = scores.filter(function (sc) {
+            return sc.term === term && (sc.examName === examName || sc.examType === examName);
+        });
+        if (scope.length === 0) { SJ.Utils.alert('该学期/考试下暂无学生成绩数据，请先到"成绩管理"录入'); return null; }
+
+        var stuMap = {};
+        scope.forEach(function (sc) {
+            if (sc.score === null || sc.score === '' || isNaN(sc.score)) return;
+            if (!stuMap[sc.studentId]) stuMap[sc.studentId] = { total: 0, count: 0, subjects: {} };
+            var s = parseFloat(sc.score);
+            stuMap[sc.studentId].total += s;
+            stuMap[sc.studentId].count += 1;
+            stuMap[sc.studentId].subjects[sc.subject] = s;
+        });
+
+        var tGrades = term ? (SJ.Dao.listByTerm(SJ.KEYS.GRADES, term) || []) : grades;
+        var tClasses = term ? (SJ.Dao.listByTerm(SJ.KEYS.CLASSES, term) || []) : classes;
+        var tStudents = term ? ((SJ.Dao.listByTerm(SJ.KEYS.STUDENTS, term) || []).filter(function (s) { return !s.dropout; })) : students;
+
+        var gm = {}, cm = {};
+        tGrades.forEach(function (g) { gm[g.id] = g; });
+        tClasses.forEach(function (c) { cm[c.id] = c; });
+
+        var rows = [];
+        tStudents.forEach(function (stu) {
+            var agg = stuMap[stu.id]; if (!agg) return;
+            var g = gm[stu.gradeId] || { name: '' };
+            var c = cm[stu.classId] || { name: '' };
+            rows.push({
+                id: stu.id, no: stu.studentNo || '', name: stu.name, photo: stu.photo || '',
+                gender: stu.gender || '', gradeId: stu.gradeId, gradeName: g.name || '',
+                classId: stu.classId, className: c.name || '',
+                fullClassName: (g.name || '') + (c.name || ''), headTeacher: c.headTeacher || '',
+                total: agg.total, count: agg.count,
+                avg: agg.count === 0 ? 0 : (agg.total / agg.count),
+                subjects: agg.subjects
+            });
+        });
+        if (rows.length === 0) { SJ.Utils.alert('未匹配到有成绩的学生，请检查学期/考试范围'); return null; }
+
+        var byClass = {}, byGrade = {};
+        rows.forEach(function (r) {
+            var ck = r.classId || '__nc__';
+            if (!byClass[ck]) byClass[ck] = [];
+            byClass[ck].push(r);
+            var gk = r.gradeId || '__ng__';
+            if (!byGrade[gk]) byGrade[gk] = [];
+            byGrade[gk].push(r);
+        });
+
+        var classAwards = [];
+        Object.keys(byClass).forEach(function (ck) {
+            var f = byClass[ck][0];
+            classAwards.push({
+                classId: ck, gradeId: f.gradeId, gradeName: f.gradeName, className: f.className,
+                fullClassName: f.fullClassName, headTeacher: f.headTeacher,
+                studentCount: byClass[ck].length, top3: pickTop3(byClass[ck])
+            });
+        });
+        classAwards.sort(function (a, b) {
+            var ga = (gm[a.gradeId] || { sort: 99 }).sort || 99;
+            var gb = (gm[b.gradeId] || { sort: 99 }).sort || 99;
+            if (ga !== gb) return ga - gb;
+            return (a.className || '').localeCompare(b.className || '', 'zh-CN');
+        });
+
+        var gradeAwards = [];
+        Object.keys(byGrade).forEach(function (gk) {
+            var f = byGrade[gk][0];
+            gradeAwards.push({
+                gradeId: gk, gradeName: f.gradeName,
+                studentCount: byGrade[gk].length, top3: pickTop3(byGrade[gk])
+            });
+        });
+        gradeAwards.sort(function (a, b) {
+            return ((gm[a.gradeId] || { sort: 99 }).sort || 99) - ((gm[b.gradeId] || { sort: 99 }).sort || 99);
+        });
+
+        return {
+            term: term, examName: examName, totalStudents: rows.length,
+            classAwards: classAwards, gradeAwards: gradeAwards,
+            schoolAwards: pickTop3(rows)
+        };
+    }
+
+    function renderStudentCards(top3, scope) {
+        var html = '<div class="award-cards">';
+        var rankTexts = ['第1名', '第2名', '第3名'];
+        var rankClasses = ['rank-1', 'rank-2', 'rank-3'];
+        for (var i = 0; i < 3; i++) {
+            var stu = top3[i];
+            if (!stu) {
+                html += '<div class="award-card ' + rankClasses[i] + '">' +
+                    '<div class="award-card-header"><span class="award-rank-text">' + rankTexts[i] + '</span></div>' +
+                    '<div class="award-card-body"><div class="text-muted" style="padding:14px 0;text-align:center;font-size:13px;">暂无符合条件的学生</div></div></div>';
+                continue;
+            }
+            var firstChar = (stu.name || '').charAt(0) || '?';
+            var photoHtml = stu.photo
+                ? ('<img class="award-person-photo" src="' + (stu.photo.indexOf('data:') === 0 ? stu.photo : ('../' + stu.photo)) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';">' +
+                   '<div class="award-person-avatar" style="display:none;">' + esc(firstChar) + '</div>')
+                : ('<div class="award-person-avatar">' + esc(firstChar) + '</div>');
+            var subjHtml = '';
+            subjects.forEach(function (sb) {
+                if (stu.subjects[sb.name] !== undefined)
+                    subjHtml += '<div><span class="stat-label">' + esc(sb.name) + '：</span><span class="stat-val">' + stu.subjects[sb.name].toFixed(1) + '</span></div>';
+            });
+            if (!subjHtml) subjHtml = '<div><span class="stat-label">暂无科目明细</span></div>';
+            html += '<div class="award-card ' + rankClasses[i] + '">' +
+                '<div class="award-card-header"><span class="award-rank-text">' + rankTexts[i] + (stu._tieRank && stu._tieRank !== (i + 1) ? '（并列）' : '') + '</span></div>' +
+                '<div class="award-card-body">' +
+                  '<div class="award-person-info">' + photoHtml +
+                    '<div style="flex:1;min-width:0;">' +
+                      '<div class="award-person-name">' + esc(stu.name) + '</div>' +
+                      '<div class="award-person-meta">' + esc(stu.fullClassName || scope) + ' · ' + esc(stu.no || '') + '</div>' +
+                    '</div></div>' +
+                  '<div class="award-stats">' +
+                    '<div><span class="stat-label">总分：</span><span class="stat-val">' + stu.total.toFixed(1) + '</span></div>' +
+                    '<div><span class="stat-label">平均分：</span><span class="stat-val">' + stu.avg.toFixed(1) + '</span></div>' +
+                    subjHtml +
+                  '</div>' +
+                  '<div class="award-note-input">' +
+                    '<input type="text" class="form-control form-control-sm s-note" placeholder="备注（如：三好学生等）" data-sid="' + esc(stu.id) + '" data-scope="' + esc(scope) + '" data-rank="' + (i + 1) + '">' +
+                  '</div>' +
+                '</div></div>';
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function renderStudentResult(result) {
+        if (!result) return;
+        currentStudentResult = result;
+        var html = '';
+        html += '<div class="ds-stat-grid" style="margin-bottom:20px;">' +
+            '<div class="stat-card"><div class="stat-card-label">统计范围</div>' +
+              '<div class="stat-card-value" style="font-size:18px;">' + esc(result.term) + '</div>' +
+              '<div class="stat-card-sub">' + esc(result.examName) + ' · 共 ' + result.totalStudents + ' 名学生有成绩</div></div>' +
+            '<div class="stat-card"><div class="stat-card-label">班级数</div>' +
+              '<div class="stat-card-value">' + result.classAwards.length + '</div><div class="stat-card-sub">个班级前三名</div></div>' +
+            '<div class="stat-card"><div class="stat-card-label">年级数</div>' +
+              '<div class="stat-card-value">' + result.gradeAwards.length + '</div><div class="stat-card-sub">个年级前三名</div></div></div>';
+
+        html += '<div class="award-section"><div class="award-section-title"><span>学校前三名 <span class="badge badge-info">全校</span></span></div>' +
+            renderStudentCards(result.schoolAwards, '学校') + '</div>';
+
+        html += '<div class="award-section"><div class="award-section-title"><span>各年级前三名 <span class="badge badge-success">年级</span></span></div>';
+        result.gradeAwards.forEach(function (ga) {
+            html += '<div class="group-header"><span>' + esc(ga.gradeName) + '（共 ' + ga.studentCount + ' 人）</span></div>' +
+                renderStudentCards(ga.top3, ga.gradeName);
+        });
+        html += '</div>';
+
+        html += '<div class="award-section"><div class="award-section-title"><span>各班前三名</span></div>';
+        result.classAwards.forEach(function (ca) {
+            var ht = ca.headTeacher ? ' · 班主任：' + esc(ca.headTeacher) : '';
+            html += '<div class="group-header"><span>' + esc(ca.fullClassName) + '（共 ' + ca.studentCount + ' 人' + ht + '）</span></div>' +
+                renderStudentCards(ca.top3, ca.fullClassName);
+        });
+        html += '</div>';
+
+        $('#student-results').html(html);
+    }
+
+    // ===============================
+    //   第二部分：教师奖项（新）
+    // ===============================
+    var currentTeacherResult = null;
+
+    /**
+     * 根据课程管理 + 成绩数据计算教师奖项
+     * 流程：
+     * 1. 取 term 范围内所有 COURSES 记录（教师 + 年级 + 班级 + 学科）
+     * 2. 对每条课程：找到该班级对应学科的所有学生成绩（term + examName）
+     * 3. 计算：该课程的学生平均分、人数、及格数等
+     * 4. 按教师汇总，再按学科分类汇总（中文类/缅文英文类/佤语类）
+     * 5. 每一类取综合教学评分最高的前三名
+     */
+    function calcTeacherAwards(term, examName) {
+        if (!term) { SJ.Utils.alert('请选择学期'); return null; }
+        if (!examName) { SJ.Utils.alert('请选择考试类型'); return null; }
+
+        // 0. 取该学期范围内的课程 & 成绩
+        var scopeCourses = courses.filter(function (c) { return c.term === term; });
+        if (scopeCourses.length === 0) {
+            SJ.Utils.alert('本学期暂无授课分配数据，请先到课程管理添加');
+            return null;
+        }
+        var scopeScores = scores.filter(function (sc) {
+            return sc.term === term && (sc.examName === examName || sc.examType === examName);
+        });
+        if (scopeScores.length === 0) {
+            SJ.Utils.alert('本学期/考试下暂无成绩数据，请先录入成绩');
+            return null;
+        }
+
+        // 建立索引： classId + subjectName -> [{score, studentId}]
+        var classSubjScores = {};
+        scopeScores.forEach(function (sc) {
+            if (sc.score === null || sc.score === '' || isNaN(sc.score)) return;
+            if (!sc.studentId) return;
+            // 通过 studentId -> classId 映射
+            var stu = students.filter(function (s) { return s.id === sc.studentId; })[0];
+            // 如果当前学期找不到，到全学期教师数据里找
+            if (!stu) {
+                var allStu = SJ.Dao.list(SJ.KEYS.STUDENTS) || [];
+                stu = allStu.filter(function (s) { return s.id === sc.studentId && s.term === term && !s.dropout; })[0];
+            }
+            if (!stu) return;
+            var ck = stu.classId + '|' + sc.subject;
+            if (!classSubjScores[ck]) classSubjScores[ck] = [];
+            classSubjScores[ck].push(parseFloat(sc.score));
+        });
+
+        // 各映射表
+        var subjMap = {};
+        subjects.forEach(function (s) { subjMap[s.id] = s; });
+        var teacherMap = {};
+        teachers.forEach(function (t) { teacherMap[t.id] = t; });
+        var classMap = {};
+        classes.forEach(function (c) { classMap[c.id] = c; });
+        var gradeMap = {};
+        grades.forEach(function (g) { gradeMap[g.id] = g; });
+
+        // 1. 每条课程 → 计算该课程的教学成效
+        var courseStats = [];
+        scopeCourses.forEach(function (c) {
+            var subj = subjMap[c.subjectId];
+            if (!subj) return; // 学科不存在，跳过
+            /* 参加考试但不参与排名（如音乐、美术、体育、健康）：
+               不参与教师排名，但仍要出现在结果里做参考，所以先收集、后归入 refStats */
+            var noRank = (subj.includeTeacherAward === false);
+            var teacher = teacherMap[c.teacherId];
+            if (!teacher) return;
+            var ck = c.classId + '|' + subj.name;
+            var scoreList = classSubjScores[ck] || [];
+            if (scoreList.length === 0) return; // 该课程无学生成绩
+            var total = 0, pass = 0;
+            var passLine = 60;
+            try { var saved = localStorage.getItem('score_passScore'); if (saved) passLine = parseFloat(saved) || 60; } catch (e) {}
+            scoreList.forEach(function (s) { total += s; if (s >= passLine) pass++; });
+            var avg = total / scoreList.length;
+            var passRate = pass / scoreList.length;
+            courseStats.push({
+                courseId: c.id,
+                teacherId: c.teacherId,
+                teacherName: teacher.name,
+                teacherNo: teacher.teacherNo || '',
+                teacherPhoto: teacher.photo || '',
+                subjectId: subj.id,
+                subjectName: subj.name,
+                subjectType: subj.type || '',
+                gradeId: c.gradeId,
+                gradeName: (gradeMap[c.gradeId] || { name: '' }).name || '',
+                classId: c.classId,
+                className: (classMap[c.classId] || { name: '' }).name || '',
+                fullClassName: ((gradeMap[c.gradeId] || { name: '' }).name || '') + ((classMap[c.classId] || { name: '' }).name || ''),
+                studentCount: scoreList.length,
+                avgScore: avg,
+                passRate: passRate,
+                fullScore: subj.fullScore || 100,
+                noRank: noRank
+            });
+        });
+
+        if (courseStats.length === 0) {
+            SJ.Utils.alert('课程与成绩范围匹配不上，请检查课程分配的年级/班级/学科');
+            return null;
+        }
+
+        // 2. 按教师 + 学科分类 汇总
+        // teacherId -> CN/MM_EN/WA -> { stats: [courseStats], avgScore, weightedScore ... }
+        var teacherAgg = {};
+        courseStats.forEach(function (cs) {
+            if (cs.noRank) return;   /* 不参与排名的学科只进参考表，不进入评分汇总 */
+            if (!teacherAgg[cs.teacherId]) {
+                teacherAgg[cs.teacherId] = {
+                    teacherId: cs.teacherId,
+                    teacherName: cs.teacherName,
+                    teacherNo: cs.teacherNo,
+                    teacherPhoto: cs.teacherPhoto,
+                    categories: {} // key: CN/MM_EN/WA
+                };
+            }
+            SUBJECT_CATEGORIES.forEach(function (cat) {
+                if (!cat.matchSubject(cs.subjectName, cs.subjectType)) return;
+                if (!teacherAgg[cs.teacherId].categories[cat.key]) {
+                    teacherAgg[cs.teacherId].categories[cat.key] = {
+                        courses: [],
+                        totalStudents: 0,
+                        totalWeightedScore: 0, // 平均分 × 人数（加权）
+                        weightedPassRate: 0
+                    };
+                }
+                var agg = teacherAgg[cs.teacherId].categories[cat.key];
+                agg.courses.push(cs);
+                agg.totalStudents += cs.studentCount;
+                agg.totalWeightedScore += cs.avgScore * cs.studentCount;
+                agg.weightedPassRate += cs.passRate * cs.studentCount;
+            });
+        });
+
+        // 3. 每一类中：计算综合评分 → 排序取前三名
+        // 综合评分 = （加权平均分 / 满分均值）* 0.6 + 加权及格率 * 0.4
+        var categoryResults = [];
+        SUBJECT_CATEGORIES.forEach(function (cat) {
+            var rows = [];
+            Object.keys(teacherAgg).forEach(function (tid) {
+                var t = teacherAgg[tid];
+                var ca = t.categories[cat.key];
+                if (!ca || ca.courses.length === 0) return;
+                var avgScore = ca.totalStudents === 0 ? 0 : (ca.totalWeightedScore / ca.totalStudents);
+                var avgPassRate = ca.totalStudents === 0 ? 0 : (ca.weightedPassRate / ca.totalStudents);
+                // 满分均值（用于归一化）
+                var fullAvg = 0;
+                ca.courses.forEach(function (c) { fullAvg += c.fullScore; });
+                if (ca.courses.length > 0) fullAvg /= ca.courses.length;
+                var normalizedScore = fullAvg === 0 ? 0 : (avgScore / fullAvg);
+                var composite = normalizedScore * 0.6 + avgPassRate * 0.4;
+                rows.push({
+                    teacherId: t.teacherId,
+                    teacherName: t.teacherName,
+                    teacherNo: t.teacherNo,
+                    teacherPhoto: t.teacherPhoto,
+                    courseCount: ca.courses.length,
+                    studentCount: ca.totalStudents,
+                    avgScore: avgScore,
+                    avgPassRate: avgPassRate,
+                    compositeScore: composite,
+                    topCourses: ca.courses.slice().sort(function (a, b) { return b.avgScore - a.avgScore; }).slice(0, 3)
+                });
+            });
+            rows.sort(function (a, b) {
+                if (b.compositeScore !== a.compositeScore) return b.compositeScore - a.compositeScore;
+                if (b.avgScore !== a.avgScore) return b.avgScore - a.avgScore;
+                return (a.teacherNo || '').localeCompare(b.teacherNo || '');
+            });
+            var top3 = rows.slice(0, 3);
+            top3.forEach(function (r, i) {
+                if (i > 0) {
+                    var prev = top3[i - 1];
+                    r._tieRank = (prev.compositeScore === r.compositeScore) ? (prev._tieRank || i) : (i + 1);
+                } else {
+                    r._tieRank = 1;
+                }
+            });
+            categoryResults.push({
+                cat: cat,
+                candidates: rows.length,
+                top3: top3
+            });
+        });
+
+        return {
+            term: term,
+            examName: examName,
+            courseStats: courseStats,
+            categoryResults: categoryResults,
+            refStats: courseStats.filter(function (cs) { return cs.noRank; })
+                .sort(function (a, b) {
+                    if (a.subjectName !== b.subjectName) return String(a.subjectName).localeCompare(String(b.subjectName), 'zh-CN');
+                    return String(a.fullClassName).localeCompare(String(b.fullClassName), 'zh-CN');
+                }),
+            totalTeachers: Object.keys(teacherAgg).length,
+            totalCourses: courseStats.filter(function (cs) { return !cs.noRank; }).length
+        };
+    }
+
+    function renderTeacherCards(top3, cat) {
+        var html = '<div class="award-cards">';
+        var rankTexts = ['第1名', '第2名', '第3名'];
+        var rankClasses = ['rank-1', 'rank-2', 'rank-3'];
+        for (var i = 0; i < 3; i++) {
+            var tea = top3[i];
+            if (!tea) {
+                html += '<div class="award-card ' + rankClasses[i] + '">' +
+                    '<div class="award-card-header"><span class="award-rank-text">' + rankTexts[i] + '</span></div>' +
+                    '<div class="award-card-body"><div class="text-muted" style="padding:14px 0;text-align:center;font-size:13px;">暂无符合条件的教师</div></div></div>';
+                continue;
+            }
+            var firstChar = (tea.teacherName || '').charAt(0) || '?';
+            var photoHtml = tea.teacherPhoto
+                ? ('<img class="award-person-photo" src="' + (tea.teacherPhoto.indexOf('data:') === 0 ? tea.teacherPhoto : ('../' + tea.teacherPhoto)) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';">' +
+                   '<div class="award-person-avatar" style="display:none;">' + esc(firstChar) + '</div>')
+                : ('<div class="award-person-avatar">' + esc(firstChar) + '</div>');
+
+            var courseHtml = '';
+            (tea.topCourses || []).forEach(function (c) {
+                courseHtml += '<div style="grid-column:1 / -1;">' +
+                    '<span class="stat-label">' + esc(c.fullClassName) + ' ' + esc(c.subjectName) + '：</span>' +
+                    '<span class="stat-val">平均分 ' + c.avgScore.toFixed(1) + '</span> ' +
+                    '<span class="stat-label"> / </span>' +
+                    '<span class="stat-val num-positive">及格率 ' + (c.passRate * 100).toFixed(1) + '%</span>' +
+                    '<span class="stat-label"> （' + c.studentCount + '人）</span>' +
+                    '</div>';
+            });
+            if (!courseHtml) courseHtml = '<div style="grid-column:1 / -1;"><span class="stat-label">暂无课程明细</span></div>';
+
+            html += '<div class="award-card ' + rankClasses[i] + '">' +
+                '<div class="award-card-header"><span class="award-rank-text">' + rankTexts[i] + (tea._tieRank && tea._tieRank !== (i + 1) ? '（并列）' : '') + '</span></div>' +
+                '<div class="award-card-body">' +
+                  '<div class="award-person-info">' + photoHtml +
+                    '<div style="flex:1;min-width:0;">' +
+                      '<div class="award-person-name">' + esc(tea.teacherName) + '</div>' +
+                      '<div class="award-person-meta">' + esc(tea.teacherNo || '') + ' · 任课 ' + tea.courseCount + ' 门 · 学生 ' + tea.studentCount + ' 人</div>' +
+                    '</div></div>' +
+                  '<div class="award-stats">' +
+                    '<div><span class="stat-label">学生平均分：</span><span class="stat-val">' + tea.avgScore.toFixed(1) + '</span></div>' +
+                    '<div><span class="stat-label">及格率：</span><span class="stat-val num-positive">' + (tea.avgPassRate * 100).toFixed(1) + '%</span></div>' +
+                    '<div><span class="stat-label">综合评分：</span><span class="stat-val">' + (tea.compositeScore * 100).toFixed(0) + '分</span></div>' +
+                    courseHtml +
+                  '</div>' +
+                  '<div class="award-note-input">' +
+                    '<input type="text" class="form-control form-control-sm t-note" placeholder="备注（如：优秀教师、优秀班主任等）" data-tid="' + esc(tea.teacherId) + '" data-cat="' + esc(cat.key) + '" data-rank="' + (i + 1) + '">' +
+                  '</div>' +
+                '</div></div>';
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function renderTeacherResult(result) {
+        if (!result) return;
+        currentTeacherResult = result;
+        var html = '';
+        html += '<div class="ds-stat-grid" style="margin-bottom:20px;">' +
+            '<div class="stat-card"><div class="stat-card-label">统计范围</div>' +
+              '<div class="stat-card-value" style="font-size:18px;">' + esc(result.term) + '</div>' +
+              '<div class="stat-card-sub">' + esc(result.examName) + '</div></div>' +
+            '<div class="stat-card"><div class="stat-card-label">参与评估教师</div>' +
+              '<div class="stat-card-value">' + result.totalTeachers + '</div><div class="stat-card-sub">有授课+有成绩的教师数</div></div>' +
+            '<div class="stat-card"><div class="stat-card-label">课程数</div>' +
+              '<div class="stat-card-value">' + result.totalCourses + '</div><div class="stat-card-sub">门课程纳入评估</div></div></div>';
+
+        result.categoryResults.forEach(function (cr) {
+            var cat = cr.cat;
+            var catBadge = cat.key === 'CN' ? 'badge badge-danger' : (cat.key === 'MM_EN' ? 'badge badge-primary' : 'badge badge-success');
+            html += '<div class="award-section"><div class="award-section-title">' +
+                '<span><span class="badge ' + catBadge + '">' + cat.name + '</span> 前三名' +
+                '<span class="text-muted" style="font-size:12px;font-weight:400;margin-left:8px;">' + cat.description + '（共 ' + cr.candidates + ' 位教师参评）</span>' +
+                '</span></div>' +
+                renderTeacherCards(cr.top3, cat) +
+                '</div>';
+        });
+
+        /* 参考成绩：参加考试但不参与排名的学科（有成绩、要留痕，但不进前三名竞争） */
+        if (result.refStats && result.refStats.length) {
+            html += '<div class="award-section"><div class="award-section-title">' +
+                '<span><span class="badge badge-secondary">参考</span> 参加考试 · 不参与排名' +
+                '<span class="text-muted" style="font-size:12px;font-weight:400;margin-left:8px;">' +
+                '共 ' + result.refStats.length + ' 门课程。这类学科（如音乐、美术、体育、健康）成绩照常录入，但不进入教师前三名竞争' +
+                '</span></span></div>' +
+                '<div class="table-card"><table class="data-table"><thead><tr>' +
+                '<th>学科</th><th>班级</th><th>任课教师</th><th>学生数</th><th>平均分</th><th>及格率</th>' +
+                '</tr></thead><tbody>';
+            result.refStats.forEach(function (r) {
+                html += '<tr><td>' + esc(r.subjectName) + '</td><td>' + esc(r.fullClassName) + '</td><td>' + esc(r.teacherName) +
+                    '</td><td>' + r.studentCount + '</td><td>' + r.avgScore.toFixed(1) +
+                    '</td><td class="num-positive">' + (r.passRate * 100).toFixed(1) + '%</td></tr>';
+            });
+            html += '</tbody></table></div></div>';
+        }
+
+        $('#teacher-results').html(html);
+        var tipHtml = '评估完成：综合评分 = 平均分（归一化）× 60% + 及格率 × 40%';
+        tipHtml += ' · 基础及格线：<b>60</b> 分';
+        try { var saved = localStorage.getItem('score_passScore'); if (saved) tipHtml = tipHtml.replace('<b>60</b>', '<b>' + (parseFloat(saved) || 60) + '</b>'); } catch (e) {}
+        $('#teacher-calc-tip').html(tipHtml).show();
+    }
+
+    // ===============================
+    //   第三部分：教师奖惩（按类别平均分核算奖惩金额）
+    // ===============================
+
+    // 金额、科目归类及分数档位统一由 SJ.ScorePayPolicy 提供，避免与工资制度不一致。
+    var currentRewardResult = null;
+
+    /**
+     * 计算教师奖惩
+     * 复用 calcTeacherAwards 的课程统计 + 教师分类汇总逻辑，
+     * 但返回 ALL 教师（非仅前三），并附带按类别归一化平均分(0-100)与奖惩金额。
+     */
+    function calcTeacherRewards(term, examName) {
+        if (!term) { SJ.Utils.alert('请选择学期'); return null; }
+        if (!examName) { SJ.Utils.alert('请选择考试类型'); return null; }
+        if (!/期中|期末/.test(examName)) { SJ.Utils.alert('成绩奖扣仅核算期中、期末考试，单元测试不参与'); return null; }
+        var result = SJ.ScorePayPolicy.calculate({ term: term, examName: examName });
+        if (!result.totalCourses) { SJ.Utils.alert(result.message || '没有可用于核算的成绩或课程'); return null; }
+        result.summaryRows.sort(function (a, b) { return b.netAmount - a.netAmount; });
+        return result;
+    }
+
+    /** 严格按原工资制度显示一张学生成绩奖励与处罚表。 */
+    function renderRewardRulesBox() {
+        var html = '<div class="reward-rules-box no-print"><div class="rules-title">（三）学生成绩奖励与处罚</div>' +
+            '<div style="margin:10px 0;line-height:1.8;">以学生语文、数学、佤文、英语、缅文科目期中、期末成绩为评比依据，一年评比四次。班级平均分奖励与处罚标准如下：</div>' +
+            '<div class="table-card"><table class="data-table"><thead><tr><th>平均分</th><th>' + SJ.ScorePayPolicy.MAIN_LABEL +
+            '奖励 / 处罚（元）</th><th>' + SJ.ScorePayPolicy.OTHER_LABEL + '奖励 / 处罚</th></tr></thead><tbody>';
+        SJ.ScorePayPolicy.RULES.forEach(function (r) {
+            var action = r.type === 'reward' ? '奖励' : '罚款';
+            html += '<tr><td>' + r.band + '</td>';
+            if (r.discipline) {
+                html += '<td colspan="2">' + SJ.ScorePayPolicy.DISCIPLINE_TEXT + '</td>';
+            } else {
+                html += '<td>' + action + ' ' + r.main + '</td><td>' + action + ' ' + r.other + '</td>';
+            }
+            html += '</tr>';
+        });
+        html += '</tbody></table></div><div style="margin-top:10px;line-height:1.8;">担任双班主科或两门主科教学的教师，按所教班级 / 科目的综合平均分计算奖励或处罚，奖金或罚金在当月工资中增减。</div>' +
+            '<div style="margin-top:6px;line-height:1.8;">附则一：幼儿园、学前班的「语言、拼音、数学」视同主科，按主科档核算。</div>' +
+            '<div style="margin-top:4px;line-height:1.8;">附则二：同一教师同一次考试兼教主科与副科的，主科占 70%、副科占 30% 折算后合并为一笔，在当月工资中增减。</div>';
+        return html + '</div>';
+    }
+
+    /** 渲染教师奖惩结果 */
+    function renderRewardResult(result) {
+        if (!result) return;
+        currentRewardResult = result;
+        var html = renderRewardRulesBox();
+
+        // 顶部汇总卡
+        var netCls = result.netAmount >= 0 ? 'num-positive' : 'num-negative';
+        var netSign = result.netAmount >= 0 ? '+' : '';
+        html += '<div class="ds-stat-grid">' +
+            '<div class="stat-card">' +
+              '<div class="stat-label">奖励总额</div>' +
+              '<div class="stat-value num-positive">+' + result.totalRewardAmount + ' 元</div>' +
+              '<div class="stat-card-sub">所有教师奖励金额合计</div></div>' +
+            '<div class="stat-card">' +
+              '<div class="stat-label">罚款总额</div>' +
+              '<div class="stat-value num-negative">-' + result.totalPenaltyAmount + ' 元</div>' +
+              '<div class="stat-card-sub">所有教师罚款金额合计</div></div>' +
+            '<div class="stat-card">' +
+              '<div class="stat-label">净额（奖励 - 罚款）</div>' +
+              '<div class="stat-value ' + netCls + '">' + netSign + result.netAmount + ' 元</div>' +
+              '<div class="stat-card-sub">学校需发放/扣减总额</div></div>' +
+            '<div class="stat-card">' +
+              '<div class="stat-label">参评教师 / 课程</div>' +
+              '<div class="stat-value">' + result.totalTeachers + ' / ' + result.totalCourses + '</div>' +
+              '<div class="stat-card-sub">有授课+有成绩的教师数 / 课程数</div></div>' +
+        '</div>';
+
+        html += '<div class="reward-ruleset-hint">严格按校内现行《教职工薪酬制度》核算，仅计算期中、期末班级平均分。</div>';
+
+        // 标题
+        html += '<div class="award-section"><div class="award-section-title">' +
+            '<span>教师奖惩明细 <span class="text-muted" style="font-size:12px;font-weight:400;">' + esc(result.term) + ' · ' + esc(result.examName) + '</span></span></div>';
+
+        // 按类别分组的教师奖惩表
+        result.categoryResults.forEach(function (cr) {
+            var cat = cr.cat;
+            var catBadge = cat.key === 'CN' ? 'badge badge-danger' : (cat.key === 'MM_EN' ? 'badge badge-primary' : 'badge badge-success');
+            html += '<div class="group-header"><span>' +
+                '<span class="badge ' + catBadge + '">' + cat.name + '</span> ' +
+                '（共 ' + cr.count + ' 条核算记录）</span></div>';
+            if (cr.teachers.length === 0) {
+                html += '<div class="empty-awards"><div>该类别暂无符合条件的教师</div></div>';
+                return;
+            }
+            html += '<div class="table-card"><table class="data-table">' +
+                '<thead><tr>' +
+                '<th class="col-num">序号</th>' +
+                '<th>工号</th>' +
+                '<th>姓名</th>' +
+                '<th>核算科目</th>' +
+                '<th>任课门数</th>' +
+                '<th>学生人数</th>' +
+                '<th>类别平均分</th>' +
+                '<th>奖惩类型</th>' +
+                '<th>奖惩金额</th>' +
+                '<th>主要授课明细</th>' +
+                '</tr></thead><tbody>';
+            cr.teachers.forEach(function (tea, idx) {
+                var scorePercent = Math.min(100, Math.max(0, tea.avgScore));
+                var scoreBarHtml = '<span class="reward-score-bar"><span class="reward-score-fill" style="width:' + scorePercent + '%;"></span></span>';
+                var rType = tea.reward.type;
+                var amountCls = rType === 'reward' ? 'badge badge-success' : (rType === 'penalty' ? 'badge badge-danger' : 'badge badge-secondary');
+                var amountText = rType === 'reward' ? ('+' + tea.reward.amount + ' 元') :
+                                 (rType === 'penalty' ? ('-' + tea.reward.amount + ' 元') : '0 元');
+                if (tea.reward.mixed) {
+                    amountText += '<span class="text-muted" style="font-size:11px;font-weight:400;">（' + tea.reward.weightLabel + '，原 ' + tea.reward.baseAmount + '）</span>';
+                }
+                var typeText = rType === 'reward' ? '奖励' : (rType === 'penalty' ? '罚款' : '无');
+                var coursesStr = tea.courses.slice(0, 3).map(function (c) {
+                    return esc(c.fullClassName) + ' ' + esc(c.subjectName) + '（均' + c.avgScore.toFixed(1) + '/' + c.fullScore + '，' + c.studentCount + '人）';
+                }).join('；');
+                html += '<tr>' +
+                    '<td class="col-num">' + (idx + 1) + '</td>' +
+                    '<td>' + esc(tea.teacherNo || '') + '</td>' +
+                    '<td style="font-weight:600;">' + esc(tea.teacherName) + '</td>' +
+                    '<td>' + esc(tea.groupName) + '</td>' +
+                    '<td>' + tea.courseCount + '</td>' +
+                    '<td>' + tea.studentCount + '</td>' +
+                    '<td><b>' + tea.avgScore.toFixed(1) + '</b>' + scoreBarHtml + '</td>' +
+                    '<td><span class="' + amountCls + '">' + typeText + '</span></td>' +
+                    '<td><span class="' + amountCls + '">' + amountText + '</span></td>' +
+                    '<td class="text-ellipsis" style="font-size:11px;line-height:1.5;text-align:left;">' + coursesStr + '</td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table></div>';
+        });
+        html += '</div>';
+
+        // 教师汇总表（每位教师跨类别合计）
+        if (result.summaryRows.length > 0) {
+            html += '<div class="award-section"><div class="award-section-title">' +
+                '<span>教师奖惩汇总（按净额排序）</span></div>';
+            html += '<div class="table-card"><table class="data-table">' +
+                '<thead><tr>' +
+                '<th class="col-num">序号</th>' +
+                '<th>工号</th>' +
+                '<th>姓名</th>' +
+                '<th>参评类别</th>' +
+                '<th>奖励合计</th>' +
+                '<th>罚款合计</th>' +
+                '<th>净额</th>' +
+                '</tr></thead><tbody>';
+            result.summaryRows.forEach(function (s, idx) {
+                var catsHtml = s.categories.map(function (c) {
+                    var catCls = c.badge === '奖励' ? 'badge badge-success' : 'badge badge-danger';
+                    var catText = esc(c.catName) + (c.subjects ? '（' + esc(c.subjects) + '）' : '') + ' ' + c.scoreLevel + '分';
+                    return '<span class="' + catCls + '" style="margin-right:4px;" title="该类别实际任教学科：' + esc(c.subjects || c.catName) + '">' +
+                        catText + '</span>';
+                }).join('');
+                var netCls = s.netAmount >= 0 ? 'badge badge-success' : 'badge badge-danger';
+                var netSign = s.netAmount >= 0 ? '+' : '';
+                html += '<tr>' +
+                    '<td class="col-num">' + (idx + 1) + '</td>' +
+                    '<td>' + esc(s.teacherNo || '') + '</td>' +
+                    '<td style="font-weight:600;">' + esc(s.teacherName) + '</td>' +
+                    '<td style="text-align:left;">' + catsHtml + '</td>' +
+                    '<td class="num-positive">+' + s.totalReward + ' 元</td>' +
+                    '<td class="num-negative">-' + s.totalPenalty + ' 元</td>' +
+                    '<td><span class="' + netCls + '">' + netSign + s.netAmount + ' 元</span></td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table></div>';
+        }
+
+        $('#reward-results').html(html);
+        var tipHtml = '核算完成：担任双班主科或两门主科教学的教师，按所教班级 / 科目的综合平均分计算奖励或处罚，奖金或罚金在当月工资中增减。';
+        $('#reward-calc-tip').html(tipHtml).show();
+    }
+
+    // ============ 名单收集（数据源 = 当前筛选后的结果，非全量名册） ============
+    function collectStudentWinners() {
+        var result = currentStudentResult;
+        if (!result) return [];
+        var rows = [];
+        function noteOf(sid) {
+            var el = document.querySelector('.s-note[data-sid="' + sid + '"]');
+            return el ? $.trim(el.value) : '';
+        }
+        function push(level, group, stu, rank) {
+            if (!stu) return;
+            rows.push({
+                level: level, group: group, rank: stu._tieRank || rank,
+                no: stu.no || '', name: stu.name || '', gender: stu.gender || '',
+                className: stu.fullClassName || '', total: Number(stu.total).toFixed(1),
+                avg: Number(stu.avg).toFixed(1), note: noteOf(stu.id)
+            });
+        }
+        (result.schoolAwards || []).forEach(function (s, i) { push('学校', '学校', s, i + 1); });
+        (result.gradeAwards || []).forEach(function (g) {
+            (g.top3 || []).forEach(function (s, i) { push('年级', g.gradeName || '', s, i + 1); });
+        });
+        (result.classAwards || []).forEach(function (c) {
+            (c.top3 || []).forEach(function (s, i) { push('班级', c.fullClassName || '', s, i + 1); });
+        });
+        return rows;
+    }
+
+    function collectTeacherWinners() {
+        var result = currentTeacherResult;
+        if (!result) return [];
+        var rows = [];
+        function noteOf(tid, catKey) {
+            var el = document.querySelector('.t-note[data-tid="' + tid + '"][data-cat="' + catKey + '"]');
+            return el ? $.trim(el.value) : '';
+        }
+        (result.categoryResults || []).forEach(function (cr) {
+            (cr.top3 || []).forEach(function (t, i) {
+                if (!t) return;
+                rows.push({
+                    cat: cr.cat.name, rank: t._tieRank || (i + 1), no: t.teacherNo || '',
+                    name: t.teacherName || '', courses: t.courseCount, students: t.studentCount,
+                    avg: Number(t.avgScore).toFixed(1), passRate: (Number(t.avgPassRate) * 100).toFixed(1) + '%',
+                    composite: (Number(t.compositeScore) * 100).toFixed(0) + '分', note: noteOf(t.teacherId, cr.cat.key)
+                });
+            });
+        });
+        return rows;
+    }
+
+    function collectRewardRows() {
+        var result = currentRewardResult;
+        if (!result) return { rows: [], summary: null };
+        var rows = [];
+        var idx = 0;
+        (result.categoryResults || []).forEach(function (cr) {
+            (cr.teachers || []).forEach(function (tea) {
+                var rType = tea.reward.type;
+                var typeText = rType === 'reward' ? '奖励' : (rType === 'penalty' ? '罚款' : '无');
+                var amountText = rType === 'reward' ? ('+' + tea.reward.amount) : (rType === 'penalty' ? ('-' + tea.reward.amount) : '0');
+                var coursesStr = (tea.courses || []).slice(0, 3).map(function (c) {
+                    return c.fullClassName + ' ' + c.subjectName + '（均' + Number(c.avgScore).toFixed(1) + '/' + c.fullScore + '，' + c.studentCount + '人）';
+                }).join('；');
+                rows.push([++idx, tea.teacherNo || '', tea.teacherName || '', tea.groupName || '',
+                    tea.courseCount, tea.studentCount, Number(tea.avgScore).toFixed(1), typeText, amountText, coursesStr]);
+            });
+        });
+        var netSign = result.netAmount >= 0 ? '+' : '';
+        rows.push([]);
+        rows.push(['奖励总额', '', '', '', '', '', '', '', '+' + result.totalRewardAmount, '']);
+        rows.push(['罚款总额', '', '', '', '', '', '', '', '-' + result.totalPenaltyAmount, '']);
+        rows.push(['净额（奖励-罚款）', '', '', '', '', '', '', '', netSign + result.netAmount, '']);
+        return { rows: rows, summary: { totalReward: result.totalRewardAmount, totalPenalty: result.totalPenaltyAmount, net: result.netAmount, totalTeachers: result.totalTeachers, totalCourses: result.totalCourses } };
+    }
+
+    // ============ Excel 导出 ============
+    function guardExport() {
+        if (!window.ExcelExport || !window.XLSX) { SJ.Utils.alert('导出库未加载，请刷新页面后重试'); return false; }
+        return true;
+    }
+
+    function exportStudentList() {
+        var winners = collectStudentWinners();
+        if (!winners.length) { SJ.Utils.alert('当前筛选结果没有可导出的获奖名单'); return; }
+        if (!guardExport()) return;
+        var headers = ['奖项级别', '组别', '排名', '学籍号', '姓名', '性别', '年级班级', '总分', '平均分', '备注'];
+        var rows = winners.map(function (w) {
+            return [w.level, w.group, '第' + w.rank + '名', w.no, w.name, w.gender, w.className, w.total, w.avg, w.note];
+        });
+        var title = ExcelExport.buildExportTitle(currentStudentResult.term, '学生获奖名单（' + currentStudentResult.examName + '）');
+        ExcelExport.exportTitledTable(headers, rows, title,
+            ExcelExport.makeFileName(currentStudentResult.term, '学生获奖名单', '导出'), '学生获奖名单');
+    }
+
+    function exportTeacherList() {
+        var winners = collectTeacherWinners();
+        if (!winners.length) { SJ.Utils.alert('当前筛选结果没有可导出的获奖名单'); return; }
+        if (!guardExport()) return;
+        var headers = ['学科类别', '排名', '工号', '姓名', '任课门数', '学生人数', '平均分', '及格率', '综合评分', '备注'];
+        var rows = winners.map(function (w) {
+            return [w.cat, '第' + w.rank + '名', w.no, w.name, w.courses, w.students, w.avg, w.passRate, w.composite, w.note];
+        });
+        var title = ExcelExport.buildExportTitle(currentTeacherResult.term, '教师获奖名单（' + currentTeacherResult.examName + '）');
+        ExcelExport.exportTitledTable(headers, rows, title,
+            ExcelExport.makeFileName(currentTeacherResult.term, '教师获奖名单', '导出'), '教师获奖名单');
+    }
+
+    function exportRewardList() {
+        var packed = collectRewardRows();
+        if (packed.rows.length <= 4) { SJ.Utils.alert('当前筛选结果没有可导出的奖惩记录'); return; }
+        if (!guardExport()) return;
+        var headers = ['序号', '工号', '姓名', '核算科目', '任课门数', '学生人数', '类别平均分', '奖惩类型', '奖惩金额（元）', '主要授课明细'];
+        var title = ExcelExport.buildExportTitle(currentRewardResult.term, '教师奖惩核算表（' + currentRewardResult.examName + '）');
+        ExcelExport.exportTitledTable(headers, packed.rows, title,
+            ExcelExport.makeFileName(currentRewardResult.term, '教师奖惩核算表', '导出'), '教师奖惩核算表');
+    }
+
+    // ============ 奖状生成（A3 / A4 横向）============
+    function certTermCN(term) {
+        var m = /^(\d{4})-(\d{4})(.*)$/.exec(term || '');
+        if (!m) return term || '';
+        return m[1] + '—' + m[2] + '学年' + (m[3] || '');
+    }
+    function certTodayCN() {
+        var base = acDate ? new Date(acDate + 'T00:00:00') : new Date();
+        if (isNaN(base.getTime())) base = new Date();
+        return base.getFullYear() + '年' + (base.getMonth() + 1) + '月' + base.getDate() + '日';
+    }
+
+    function buildCertList() {
+        var list = [], today = certTodayCN();
+        if (activeTab === 'student' && currentStudentResult) {
+            var r = currentStudentResult;
+            var termCN = certTermCN(r.term);
+            var exam = r.examName || '';
+            var termLabel = termCN + ' · ' + exam;
+            function mkStu(stu, rank, scope, size, sub) {
+                if (!stu) return;
+                var tie = (stu._tieRank && stu._tieRank !== rank) ? '（并列）' : '';
+                var where = scope === '全校' ? '全校' : (scope === '年级' ? '本年级' : '本班');
+                var body = '兹有 <span class="ac-fill"><span class="ac-name">' + esc(stu.fullClassName || '') + '</span> <span class="ac-name">' + esc(stu.name || '') +
+                    '</span></span> 同学，在 ' + esc(termCN) + '“' + esc(exam) + '”中，成绩优异，荣获' + where + '第 ' + rank + ' 名' + tie +
+                    '（总分 ' + esc(Number(stu.total).toFixed(1)) + ' 分，平均分 ' + esc(Number(stu.avg).toFixed(1)) + ' 分），特发此状，以资鼓励。';
+                list.push({ size: size, kind: 'stu', title: '奖 状', body: body, name: stu.name || '', tag: scope + '第' + rank + '名', sub: sub || '', termLabel: termLabel, date: today });
+            }
+            (r.schoolAwards || []).forEach(function (s, i) { mkStu(s, i + 1, '全校', 'A3', ''); });
+            (r.gradeAwards || []).forEach(function (g) {
+                (g.top3 || []).forEach(function (s, i) { mkStu(s, i + 1, '年级', 'A4', g.gradeName || ''); });
+            });
+            (r.classAwards || []).forEach(function (c) {
+                (c.top3 || []).forEach(function (s, i) { mkStu(s, i + 1, '班级', 'A4', c.fullClassName || ''); });
+            });
+        } else if (activeTab === 'teacher' && currentTeacherResult) {
+            var rt = currentTeacherResult;
+            var tTermCN = certTermCN(rt.term);
+            var tExam = rt.examName || '';
+            var tTermLabel = tTermCN + ' · ' + tExam;
+            (rt.categoryResults || []).forEach(function (cr) {
+                (cr.top3 || []).forEach(function (t, i) {
+                    if (!t) return;
+                    var rank = t._tieRank || (i + 1);
+                    var catName = (cr.cat && cr.cat.name) || '';
+                    var body = '兹有 <span class="ac-fill"><span class="ac-name">' + esc(t.teacherName || '') + '</span></span> 老师，在 ' + esc(tTermCN) + '“' + esc(tExam) + '”' +
+                        esc(catName) + '学科教学评比中，教学成绩突出，荣获第 ' + rank + ' 名' +
+                        '（综合评分 ' + Math.round(Number(t.compositeScore) * 100) + ' 分，平均分 ' + Number(t.avgScore).toFixed(1) +
+                        ' 分，及格率 ' + (Number(t.avgPassRate) * 100).toFixed(1) + '%），特发此证，以资鼓励。';
+                    list.push({ size: 'A3', kind: 'tea', title: '荣 誉 证 书', body: body, name: t.teacherName || '', tag: catName + '第' + rank + '名', termLabel: tTermLabel, date: today });
+                });
+            });
+        }
+        return list;
+    }
+
+    function certHtml(c) {
+        var sch = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '榮玲康胶队中小学';
+        return '<div class="ac-page ' + (c.size === 'A3' ? 'a3' : 'a4') + (acStyle.head === 'blue' ? ' is-blue' : '') + (acBg ? ' has-bg' : '') + '" data-size="' + c.size + '">' +
+            (acBg ? '<img class="ac-bg" src="' + certBgSrc(c.kind) + '" alt="">' : '') + certLayerHtml() +
+            '<div class="ac-frame">' +
+              '<div class="ac-head-img"><img src="' + certHeadSrc() + '" alt="学校文件头"></div>' +
+              '<div class="ac-term">' + esc(c.termLabel) + '</div>' +
+              '<div class="ac-title">' + esc(c.title) + '</div>' +
+              '<div class="ac-body">' + c.body + '</div>' +
+              '<div class="ac-sign"><div class="ac-sign-in">' +
+                '<div>' + esc(sch) + '</div>' +
+                '<div>' + esc(certTodayCN()) + '</div>' +
+                (certSealSrc() ? '<img class="ac-seal-img" src="' + certSealSrc() + '" alt="学校公章"' +
+                                   (acStyle.seal === 'blue' ? ' style="opacity:.62"' : '') + '>' : '') +
+              '</div></div>' +
+            '</div>' +
+          '</div>';
+    }
+
+    // ---- 文件头 / 公章素材（内嵌 base64，避免 file:// 图片污染导出画布）----
+    var CERT_ASSET = (function () {
+        var A = window.SJ_DOC_ASSETS || {};
+        function u(name, key) {
+            var a = A[key];
+            if (a && a.b64) return 'data:image/png;base64,' + a.b64;
+            try { return new URL('../tupian/' + name, document.baseURI).href; } catch (e) { return '../tupian/' + name; }
+        }
+        return {
+            headRed: u('红色文件头.png', 'headRed'),
+            headBlue: u('蓝色文件头.png', 'headBlue'),
+            sealRed: u('红色公章.png', 'sealRed'),
+            sealBlue: u('蓝色公章.png', 'sealBlue')
+        };
+    })();
+    // 蓝头=校内日常发放（默认），红头=对外下发、上报；红章/蓝章同口径
+    var acStyle = { head: 'blue', seal: 'blue' };
+    var acDate = '';   // 落款日期（YYYY-MM-DD），空=今天
+    var acBg = false;  // 是否叠加背景底纹
+    var acBgPick = ''; // 底纹选择：空=自动（学生奖状纹/教师证书纹），否则 stuRed/stuBlue/teaRed/teaBlue
+    var acOverlay = { src: '', mode: 'full' };   // 自备透明底叠加图：整页/顶部/居中/底部/关闭
+    var acSealCache = {};
+
+    function certHeadSrc() { return acStyle.head === 'blue' ? CERT_ASSET.headBlue : CERT_ASSET.headRed; }
+    // 用户自备的透明底 PNG（字花、角花、版式框）作为独立叠加层，压在底纹之上、正文之下
+    function certLayerHtml() {
+        if (!acOverlay.src || acOverlay.mode === 'none') return '';
+        return '<img class="ac-layer m-' + acOverlay.mode + '" src="' + acOverlay.src + '" alt="">';
+    }
+    // ---- 防伪底纹（安全底纹 / Guilloche）：用数学生成的极细连续曲线，复印扫描会起摩尔纹、细线糊死 ----
+    var acGuilCache = {};
+    // 团花（同心波纹环）：一圈圈带正弦起伏的同心圆，间距均匀，屏幕上也能看清线
+    function guilMedallion(cx, cy, r, rings, lobes, ink, alpha, step) {
+        var out = [], k, i, n = 260, d, R, ang, rr, x, y;
+        step = step || 0.95;
+        for (k = 0; k < rings; k++) {
+            R = r - k * step;
+            if (R < 1) break;
+            d = '';
+            for (i = 0; i <= n; i++) {
+                ang = i / n * Math.PI * 2;
+                rr = R * (1 + 0.055 * Math.sin(lobes * ang + k * 0.35));
+                x = cx + rr * Math.cos(ang);
+                y = cy + rr * Math.sin(ang);
+                d += (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+            }
+            out.push('<path d="' + d + '" fill="none" stroke="rgba(' + ink + ',' + alpha + ')" stroke-width="0.13"/>');
+        }
+        return out.join('');
+    }    // 花边：沿矩形内框走一圈的多股平行波浪线（真正的防伪边框就是这么叠出来的）
+    function guilLace(x0, y0, w, h, inset, strands, ink) {
+        var out = [], j, d, x, y, A = 1.15, P = 0.55;
+        for (j = 0; j < strands; j++) {
+            var off = inset + j * 0.72;
+            var ph = j * 0.9;
+            d = '';
+            for (x = x0 + off; x <= x0 + w - off; x += 6) {
+                y = y0 + off + A * Math.sin(x * P + ph);
+                d += (d ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+            }
+            for (y = y0 + off; y <= y0 + h - off; y += 6) {
+                d += 'L' + (x0 + w - off + A * Math.sin(y * P + ph)).toFixed(2) + ' ' + y.toFixed(2);
+            }
+            for (x = x0 + w - off; x >= x0 + off; x -= 6) {
+                d += 'L' + x.toFixed(2) + ' ' + (y0 + h - off + A * Math.sin(x * P + ph)).toFixed(2);
+            }
+            for (y = y0 + h - off; y >= y0 + off; y -= 6) {
+                d += 'L' + (x0 + off + A * Math.sin(y * P + ph)).toFixed(2) + ' ' + y.toFixed(2);
+            }
+            out.push('<path d="' + d + '" fill="none" stroke="rgba(' + ink + ',' + (0.34 - j * 0.014).toFixed(3) + ')" stroke-width="0.16"/>');
+        }
+        return out.join('');
+    }
+    function guillocheSvg(color) {
+        if (acGuilCache[color]) return acGuilCache[color];
+        var ink = color === 'red' ? '150,28,28' : '26,79,143';
+        var W = 420, H = 297, s = [], i, x, y, y0, d;
+        s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H + '">');
+        s.push('<rect width="' + W + '" height="' + H + '" fill="#fdfefe"/>');
+        // 1. 地纹：两组不同频率的正弦叠加，形成干涉波纹（扫描时最容易出摩尔纹）
+        for (i = 0; i <= H; i += 1.15) {
+            y0 = i;
+            d = 'M0 ' + y0.toFixed(2);
+            for (x = 0; x <= W; x += 10) {
+                y = y0 + 2.4 * Math.sin(0.031 * x + i * 0.19) + 1.1 * Math.sin(0.0087 * x - i * 0.06);
+                d += 'L' + x + ' ' + y.toFixed(2);
+            }
+            s.push('<path d="' + d + '" fill="none" stroke="rgba(' + ink + ',' + (0.05 + 0.022 * Math.abs(Math.sin(i * 0.06))).toFixed(3) + ')" stroke-width="0.13"/>');
+        }
+        // 2. 中央大团花（透明度压低，压在正文后面也不碍读）
+        s.push(guilMedallion(W / 2, H / 2, 112, 70, 12, ink, 0.055, 1.5));
+        
+        // 3. 四角团花
+        [[34, 30], [W - 34, 30], [34, H - 30], [W - 34, H - 30]].forEach(function (c) {
+            s.push(guilMedallion(c[0], c[1], 21, 22, 9, ink, 0.4, 0.95));
+        });
+        // 4. 花边：多股平行浪线走一圈
+        s.push(guilLace(0, 0, W, H, 7, 14, ink));
+        // 4.5 缩微文字：0.9mm 高的校名沿内圈排一圈，印刷要放大镜才看清，复印必糊
+        var mt = '榮玲康胶队中小学 · 防伪 · ';
+        for (x = 30; x < W - 30; x += 34) {
+            s.push('<text x="' + x.toFixed(1) + '" y="17.6" font-size="1.1" font-family="Microsoft YaHei,SimSun" fill="rgba(' + ink + ',.45)">' + mt + '</text>');
+            s.push('<text x="' + (W - x).toFixed(1) + '" y="' + (H - 14.4) + '" font-size="1.1" font-family="Microsoft YaHei,SimSun" fill="rgba(' + ink + ',.45)">' + mt + '</text>');
+        }
+        for (y = 40; y < H - 30; y += 34) {
+            s.push('<text x="15.4" y="' + y.toFixed(1) + '" font-size="1.1" font-family="Microsoft YaHei,SimSun" fill="rgba(' + ink + ',.45)" transform="rotate(-90 15.4 ' + y.toFixed(1) + ')">' + mt + '</text>');
+            s.push('<text x="' + (W - 12.4) + '" y="' + (H - y).toFixed(1) + '" font-size="1.1" font-family="Microsoft YaHei,SimSun" fill="rgba(' + ink + ',.45)" transform="rotate(-90 ' + (W - 12.4) + ' ' + (H - y).toFixed(1) + ')">' + mt + '</text>');
+        }        // 5. 不画平直双线外框：边框以自备模板/底纹为准，避免打印时与已有奖状模板边框重叠
+        s.push('</svg>');
+        return (acGuilCache[color] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.join('')));
+    }
+    // 学生 = 传统大红/蓝金「奖状」纹样；教师 = 烫金月桂麦穗「荣誉证书」纹样；默认自动跟类型与文件头
+    function certBgSrc(kind) {
+        if (acBgPick === 'guilBlue' || acBgPick === 'guilRed') {
+            return guillocheSvg(acBgPick === 'guilRed' ? 'red' : 'blue');
+        }
+        var B = window.SJ_CERT_BG || {};
+        var key = acBgPick || ((kind === 'tea' ? 'tea' : 'stu') + (acStyle.head === 'blue' ? 'Blue' : 'Red'));
+        if (B[key]) return B[key];
+        var f = ({ stuRed: '学生奖状-红', stuBlue: '学生奖状-蓝', teaRed: '教师证书-红', teaBlue: '教师证书-蓝' })[key] || '学生奖状-红';
+        f += '.png';
+        try { return new URL('../奖状背景/' + f, document.baseURI).href; } catch (e) { return '../奖状背景/' + f; }
+    }
+    function acDateToISO(d) {
+        return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+    function certSealSrc() {
+        if (acStyle.seal === 'none') return '';
+        var raw = acStyle.seal === 'blue' ? CERT_ASSET.sealBlue : CERT_ASSET.sealRed;
+        return acSealCache[raw] || raw;
+    }
+    // 公章白底转透明（证书是白纸，透明后压字才自然，也便于导出不含白块）
+    function sealTransparent(src, cb) {
+        if (acSealCache[src]) { cb(acSealCache[src]); return; }
+        var img = new Image();
+        img.onload = function () {
+            try {
+                var cv = document.createElement('canvas');
+                cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+                var ctx = cv.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                var d = ctx.getImageData(0, 0, cv.width, cv.height), p = d.data;
+                for (var i = 0; i < p.length; i += 4) {
+                    if (p[i] > 236 && p[i + 1] > 236 && p[i + 2] > 236) p[i + 3] = 0;
+                }
+                ctx.putImageData(d, 0, 0);
+                acSealCache[src] = cv.toDataURL('image/png');
+                cb(acSealCache[src]);
+            } catch (e) { acSealCache[src] = src; cb(src); }
+        };
+        img.onerror = function () { cb(src); };
+        img.src = src;
+    }
+    var _assetsReady = false;
+    function ensureCertAssets(cb) {
+        if (_assetsReady) { cb(); return; }
+        var list = [CERT_ASSET.sealRed, CERT_ASSET.sealBlue], left = list.length;
+        function done() { if (--left <= 0) { _assetsReady = true; cb(); } }
+        list.forEach(function (s) { sealTransparent(s, done); });
+    }
+    // 等图片解码完再截图，避免导出图片里缺文件头/公章
+    function waitImgs(host, cb) {
+        var pending = host.find('img').toArray().filter(function (im) { return !(im.complete && im.naturalWidth); });
+        if (!pending.length) { cb(); return; }
+        var left = pending.length, fired = false;
+        function done() { if (fired) return; if (--left <= 0) { fired = true; cb(); } }
+        pending.forEach(function (im) { im.addEventListener('load', done); im.addEventListener('error', done); });
+        setTimeout(function () { if (!fired) { fired = true; cb(); } }, 2500);
+    }
+
+    var acList = [], acIndex = 0;
+
+    function acFileName(c) {
+        var s = (c.title === '奖 状' ? '奖状' : '荣誉证书') + '_' + c.name + '_' + c.tag;
+        return s.replace(/[\\/:*?"<>|]/g, '') + '.png';
+    }
+
+    function renderAcPage() {
+        var c = acList[acIndex];
+        var $view = $('#acView');
+        $view.html('<div class="ac-stage" id="acStage">' + certHtml(c) + '</div>');
+        var page = document.getElementById('acStage').firstElementChild;
+        function fit() {
+            var vw = $view[0].clientWidth - 48;
+            var vh = $view[0].clientHeight - 48;
+            var k = Math.min(1, vw / page.offsetWidth, vh / page.offsetHeight);
+            k = Math.max(k, 0.12);
+            $('#acStage').css({ width: page.offsetWidth * k, height: page.offsetHeight * k });
+            $(page).css('transform', 'scale(' + k + ')');
+        }
+        fit();
+        setTimeout(fit, 40);
+        $('#ac-pick').val(String(acIndex));
+    }
+
+    // 单张名单：按 全校 / 年级 / 班级 三类分组，选谁就跳到哪张
+    function refreshAcPick() {
+        var $p = $('#ac-pick');
+        if (!$p.length) return;
+        var groups = [
+            { key: '全校', label: '一、全校', sub: false, items: [] },
+            { key: '年级', label: '二、年级', sub: true, items: [] },
+            { key: '班级', label: '三、班级', sub: true, items: [] },
+            { key: '', label: '其他', sub: false, items: [] }
+        ];
+        acList.forEach(function (c, i) {
+            var tag = String(c.tag || '');
+            var k = tag.indexOf('全校') === 0 ? '全校' : (tag.indexOf('年级') === 0 ? '年级' : (tag.indexOf('班级') === 0 ? '班级' : ''));
+            var g = groups.filter(function (x) { return x.key === k; })[0];
+            g.items.push({ i: i, c: c, sub: String(c.sub || '') });
+        });
+        var opts = '';
+        groups.forEach(function (g) {
+            if (!g.items.length) return;
+            // 用不可选的分组标题行，避免 optgroup 在深色下拉里出白条
+            opts += '<option value="" disabled>' + g.label + '</option>';
+            var lastSub = null, seq = 0;
+            g.items.forEach(function (it) {
+                // 年级、班级再按“年级班级”细分一层，例如：学前班2班
+                if (g.sub && it.sub && it.sub !== lastSub) {
+                    opts += '<option value="" disabled class="ac-pick-sub">　　' + esc(it.sub) + '</option>';
+                    lastSub = it.sub;
+                    seq = 0;                 // 每个年级班级重新从 1 编号
+                }
+                seq++;
+                // 序号只用于看得清，真正的定位仍靠 option 的全局下标
+                opts += '<option value="' + it.i + '">' + seq + '. ' + esc(it.c.name || '') + ' · ' + esc(it.c.tag || '') + '</option>';
+            });
+        });
+        $p.html(opts).val(String(acIndex));
+    }
+
+    function openCertOverlay() {
+        acList = buildCertList();
+        if (!acList.length) { SJ.Utils.alert('当前结果没有可生成奖状的对象，请先计算排名'); return; }
+        acIndex = 0;
+        $('#acOverlay').remove();
+        var html =
+            '<div class="ac-overlay" id="acOverlay">' +
+              '<div class="ac-bar">' +
+                '<span class="ac-title">生成奖状</span>' +
+                '<div class="btn-group btn-group-sm" id="acStyleGroup" role="group" title="文件头与公章配套：红头红章＝对外下发/上报，蓝头蓝章＝校内使用">' +
+                  '<button type="button" class="btn btn-outline-danger" data-style="red">红头红章</button>' +
+                  '<button type="button" class="btn btn-outline-primary" data-style="blue">蓝头蓝章</button>' +
+                  '<button type="button" class="btn btn-outline-secondary" data-style="none">无章</button>' +
+                '</div>' +
+                '<button class="btn btn-outline-secondary btn-sm" id="ac-date-btn">日期</button>' +
+                '<div class="ac-date-pop" id="ac-date-pop">' +
+                  '<input type="date" id="ac-date" class="ac-date-input">' +
+                  '<button type="button" class="btn btn-secondary btn-sm" id="ac-date-today">今天</button>' +
+                  '<button type="button" class="btn btn-primary btn-sm" id="ac-date-ok">确定</button>' +
+                '</div>' +
+                '<button class="btn btn-outline-info btn-sm" id="ac-bg-btn">背景</button>' +
+                '<select class="ac-date-input ac-bg-select" id="ac-bg-select" title="选择底纹">' +
+                  '<option value="">自动</option>' +
+                  '<option value="stuRed">学生 · 红</option>' +
+                  '<option value="stuBlue">学生 · 蓝</option>' +
+                  '<option value="teaRed">教师 · 红</option>' +
+                  '<option value="teaBlue">教师 · 蓝</option>' +
+                  '<option value="guilBlue">防伪 · 蓝</option>' +
+                  '<option value="guilRed">防伪 · 红</option>' +
+                '</select>' +
+                '<label class="btn btn-outline-secondary btn-sm" id="ac-layer-btn" for="ac-layer-file">透明图</label>' +
+                '<input type="file" id="ac-layer-file" accept="image/png,image/webp,image/*" style="display:none">' +
+                '<select class="ac-date-input ac-layer-pos" id="ac-layer-pos" title="叠加图位置">' +
+                  '<option value="full">整页</option>' +
+                  '<option value="top">顶部</option>' +
+                  '<option value="center">居中</option>' +
+                  '<option value="bottom">底部</option>' +
+                  '<option value="none">关闭</option>' +
+                '</select>' +
+                '<select class="ac-date-input ac-pick" id="ac-pick" title="选择要导出的那一张"></select>' +
+                '<button class="btn btn-secondary btn-sm" id="ac-prev">上一张</button>' +
+                '<button class="btn btn-secondary btn-sm" id="ac-next">下一张</button>' +
+                '<button class="btn btn-outline-primary btn-sm" id="ac-export-one">当前图</button>' +
+                '<button class="btn btn-outline-info btn-sm" id="ac-export-tr" title="纸面与底纹镂空，只有文字、文件头和公章，可直接叠到自有背景上">透明底 PNG</button>' +
+                '<button class="btn btn-outline-info btn-sm" id="ac-export-tr-all" title="把当前列表全部导成透明底 PNG，打包成一个 ZIP">批量透明底</button>' +
+                '<button class="btn btn-primary btn-sm" id="ac-export-all">全部 PDF</button>' +
+                '<button class="btn btn-secondary btn-sm" id="ac-close">关闭</button>' +
+              '</div>' +
+              '<div class="ac-view" id="acView"></div>' +
+            '</div>';
+        $('body').append(html);
+        refreshAcPick();
+        refreshAcStyleBtns();
+        ensureCertAssets(function () {
+            renderAcPage();
+        });
+        $('#ac-prev').on('click', function () { if (acIndex > 0) { acIndex--; renderAcPage(); } });
+        $('#ac-next').on('click', function () { if (acIndex < acList.length - 1) { acIndex++; renderAcPage(); } });
+        $('#ac-export-one').on('click', exportCertPng);
+        $('#ac-export-tr').on('click', exportCertTransparent);
+        $('#ac-export-tr-all').on('click', exportCertTransparentAll);
+        $('#ac-export-all').on('click', exportCertPdf);
+        $('#ac-close').on('click', function () { $(window).off('resize.acoverlay'); $('#acOverlay').remove(); });
+        // 文件头与公章配套切换：红头必配红章、蓝头必配蓝章
+        $('#acStyleGroup').on('click', '.btn', function () {
+            var s = String($(this).data('style') || 'blue');
+            if (s === 'red') { acStyle.head = 'red'; acStyle.seal = 'red'; }
+            else if (s === 'blue') { acStyle.head = 'blue'; acStyle.seal = 'blue'; }
+            else { acStyle.head = acStyle.head || 'blue'; acStyle.seal = 'none'; }
+            refreshAcStyleBtns();
+            renderAcPage();
+        });
+        // 设置日期：点按钮在下方弹出小面板，避免原生日期控件被工具栏挤没
+        function closeDatePop() { $('#ac-date-pop').removeClass('open'); }
+        $('#ac-date').val(acDate || acDateToISO(new Date()));
+        $('#ac-date-btn').on('click', function (e) {
+            e.stopPropagation();
+            var $p = $('#ac-date-pop');
+            if ($p.hasClass('open')) { closeDatePop(); return; }
+            var r = this.getBoundingClientRect();
+            $p.css({ top: Math.round(r.bottom + 6) + 'px', left: Math.round(r.left) + 'px' }).addClass('open');
+            // 靠近窗口右边缘时向左收，避免面板被裁掉
+            var pw = $p.outerWidth() || 0;
+            var maxLeft = window.innerWidth - pw - 10;
+            if (maxLeft > 0 && r.left > maxLeft) $p.css('left', Math.round(maxLeft) + 'px');
+            $('#ac-date').val(acDate || acDateToISO(new Date()));
+            try { $('#ac-date')[0].showPicker && $('#ac-date')[0].showPicker(); } catch (err) {}
+        });
+        $('#ac-date-today').on('click', function () {
+            acDate = acDateToISO(new Date());
+            $('#ac-date').val(acDate);
+            renderAcPage();
+        });
+        $('#ac-date-ok').on('click', function () { closeDatePop(); renderAcPage(); });
+        $('#ac-date').on('change', function () {
+            acDate = this.value || '';
+            renderAcPage();
+        });
+        $(document).on('click.acdate', function (e) {
+            if (!$(e.target).closest('#ac-date-pop, #ac-date-btn').length) closeDatePop();
+        });
+        // 一键加入背景：整批统一加/去底纹
+        $('#ac-bg-btn').on('click', function () {
+            acBg = !acBg;
+            refreshAcBgBtn();
+            renderAcPage();
+        });
+        // 切换底纹：选了就自动开启背景
+        $('#ac-bg-select').on('change', function () {
+            acBgPick = this.value || '';
+            if (!acBg) acBg = true;
+            refreshAcBgBtn();
+            renderAcPage();
+        });
+        // 导入自备透明底图（PNG/WebP）：读成 dataURL 后叠进奖状，导出不留白块
+        // 按钮本身是 <label for="ac-layer-file">，点击即唤起系统选图，不依赖脚本
+        $('#ac-layer-file').on('change', function () {
+            var f = this.files && this.files[0];
+            if (!f) return;
+            if (f.size > 12 * 1024 * 1024) { SJ.Utils.alert('图片太大了（超过 12MB），请压缩后再导入。'); this.value = ''; return; }
+            var fr = new FileReader();
+            fr.onload = function () {
+                acOverlay.src = String(fr.result || '');
+                if (acOverlay.mode === 'none') acOverlay.mode = 'full';
+                refreshAcLayerCtl();
+                renderAcPage();
+            };
+            fr.onerror = function () { SJ.Utils.alert('图片读取失败，请换一张 PNG 试试。'); };
+            fr.readAsDataURL(f);
+            this.value = '';
+        });
+        $('#ac-layer-pos').on('change', function () {
+            acOverlay.mode = this.value || 'full';
+            // 还没导入图片时，先记住位置并直接弹出选图，避免“点了没反应”的错觉
+            if (!acOverlay.src) { $('#ac-layer-file').trigger('click'); return; }
+            refreshAcLayerCtl();
+            renderAcPage();
+        });
+        // 单张指定：从名单里直接挑人，选中即跳到那张
+        $('#ac-pick').on('change', function () {
+            var i = parseInt(this.value, 10);
+            if (isNaN(i) || i < 0 || i >= acList.length) return;
+            acIndex = i;
+            renderAcPage();
+        });
+        $(window).off('resize.acoverlay').on('resize.acoverlay', function () { if ($('#acOverlay').length) renderAcPage(); });
+    }
+
+    function refreshAcStyleBtns() {
+        var cur = acStyle.seal === 'none' ? 'none' : (acStyle.head === 'red' ? 'red' : 'blue');
+        $('#acStyleGroup .btn').each(function () {
+            $(this).toggleClass('active', String($(this).data('style')) === cur);
+        });
+        refreshAcBgBtn();
+    }
+
+    function refreshAcBgBtn() {
+        $('#ac-bg-btn').toggleClass('active', !!acBg)
+            .text(acBg ? '关闭背景' : '背景');
+        $('#ac-bg-select').val(acBgPick);
+        refreshAcLayerCtl();
+    }
+
+    function refreshAcLayerCtl() {
+        $('#ac-layer-pos').val(acOverlay.mode || 'full')
+            .attr('title', acOverlay.src ? '叠加图位置' : '先选位置，再选透明图文件');
+        $('#ac-layer-btn').toggleClass('active', !!acOverlay.src && acOverlay.mode !== 'none')
+            .text(acOverlay.src ? '换图' : '透明图')
+            .attr('title', '选择带透明通道的 PNG / WebP，叠进底纹一起打印导出');
+    }
+
+    // 离屏按原尺寸渲染（不受预览缩放影响）
+    function certCanvas(c, done, fail, opt) {
+        opt = opt || {};
+        var host = $('<div style="position:fixed;left:-20000px;top:0;"></div>').appendTo('body');
+        host.html(certHtml(c));
+        var el = host.children()[0];
+        if (opt.transparent) el.classList.add('is-trans');
+        var targetW = c.size === 'A3' ? 4961 : 3508;   // 300 DPI
+        if (opt.dpi) targetW = Math.round(targetW * opt.dpi / 300);
+        var scale = targetW / (el.offsetWidth || 1);
+        waitImgs(host, function () {
+            setTimeout(function () {
+                html2canvas(el, { scale: scale, backgroundColor: opt.transparent ? null : '#ffffff', logging: false, useCORS: true })
+                    .then(function (canvas) { host.remove(); done(canvas); })
+                    .catch(function (e) { host.remove(); fail(e); });
+            }, 60);
+        });
+    }
+
+    // 导出透明底：只保留文件头、文字、公章，纸面与底纹全部镂空，便于叠到自有背景上
+    function exportCertTransparent() {
+        if (typeof html2canvas === 'undefined') { SJ.Utils.alert('图片组件未加载，请刷新页面重试', 'danger'); return; }
+        var c = acList[acIndex];
+        var $btn = $('#ac-export-tr').prop('disabled', true).text('正在生成…');
+        function done() { $btn.prop('disabled', false).text('透明底 PNG'); }
+        certCanvas(c, function (canvas) {
+            canvas.toBlob(function (blob) {
+                done();
+                if (!blob) { SJ.Utils.alert('生成图片失败，请重试', 'danger'); return; }
+                SJ.FileSaver.save(blob, acFileName(c).replace(/\.png$/i, '') + '_透明底.png');
+            }, 'image/png');
+        }, function () { done(); SJ.Utils.alert('生成图片失败，请重试', 'danger'); }, { transparent: true, dpi: 400 });
+    }
+
+    // 批量导出透明底：逐张 300DPI 渲染成 PNG，打成一个 ZIP（不压缩图像，避免降质）
+    function exportCertTransparentAll() {
+        if (typeof html2canvas === 'undefined') { SJ.Utils.alert('图片组件未加载，请刷新页面重试', 'danger'); return; }
+        if (typeof JSZip === 'undefined') { SJ.Utils.alert('打包组件未加载，请刷新页面重试', 'danger'); return; }
+        var zip = new JSZip();
+        var $btn = $('#ac-export-tr-all').prop('disabled', true);
+        var i = 0, used = {};
+        function reset() { $btn.prop('disabled', false).text('批量透明底'); }
+        function step() {
+            if (i >= acList.length) {
+                $btn.text('正在打包…');
+                zip.generateAsync({ type: 'blob', compression: 'STORE' })
+                    .then(function (blob) {
+                        reset();
+                        SJ.FileSaver.save(blob, '奖状_透明底_' + (certTermCN(currentTerm) || '') + '_' + acList.length + '张.zip');
+                    })
+                    .catch(function () { reset(); SJ.Utils.alert('打包失败，请重试', 'danger'); });
+                return;
+            }
+            var c = acList[i];
+            $btn.text('透明底 ' + (i + 1) + ' / ' + acList.length);
+            certCanvas(c, function (canvas) {
+                canvas.toBlob(function (blob) {
+                    if (!blob) { reset(); SJ.Utils.alert('第 ' + (i + 1) + ' 张生成失败，已中止', 'danger'); return; }
+                    var base = acFileName(c).replace(/\.png$/i, '') + '_透明底';
+                    used[base] = (used[base] || 0) + 1;
+                    if (used[base] > 1) base += '(' + used[base] + ')';
+                    zip.file(base + '.png', blob);
+                    i++;
+                    setTimeout(step, 20);
+                }, 'image/png');
+            }, function () { reset(); SJ.Utils.alert('第 ' + (i + 1) + ' 张生成失败，已中止', 'danger'); }, { transparent: true });
+        }
+        step();
+    }
+
+    function exportCertPng() {
+        if (typeof html2canvas === 'undefined') { SJ.Utils.alert('图片组件未加载，请刷新页面重试', 'danger'); return; }
+        var c = acList[acIndex];
+        certCanvas(c, function (canvas) {
+            canvas.toBlob(function (blob) {
+                if (!blob) { SJ.Utils.alert('生成图片失败，请重试', 'danger'); return; }
+                SJ.FileSaver.save(blob, acFileName(c));
+            }, 'image/png');
+        }, function () { SJ.Utils.alert('生成图片失败，请重试', 'danger'); });
+    }
+
+    function exportCertPdf() {
+        var JS = window.jspdf && window.jspdf.jsPDF;
+        if (typeof html2canvas === 'undefined' || !JS) { SJ.Utils.alert('导出组件未加载，请刷新页面重试', 'danger'); return; }
+        var $btn = $('#ac-export-all').prop('disabled', true).text('正在生成…');
+        var pdf = null, i = 0;
+        function finish(ok) {
+            $btn.prop('disabled', false).text('全部 PDF');
+            renderAcPage();
+            if (!ok) SJ.Utils.alert('导出失败，请重试', 'danger');
+        }
+        function step() {
+            if (i >= acList.length) {
+                var blob = pdf.output('blob');
+                SJ.FileSaver.save(blob, '奖状_' + (certTermCN(currentTerm) || '') + '.pdf')
+                    .then(function () { finish(true); });
+                return;
+            }
+            var c = acList[i];
+            $btn.text('正在生成 ' + (i + 1) + ' / ' + acList.length + ' …');
+            certCanvas(c, function (canvas) {
+                var w = c.size === 'A3' ? 420 : 297, h = c.size === 'A3' ? 297 : 210;
+                var img = canvas.toDataURL('image/jpeg', 0.92);
+                if (!pdf) pdf = new JS({ orientation: 'landscape', unit: 'mm', format: [w, h] });
+                else pdf.addPage([w, h], 'landscape');
+                pdf.addImage(img, 'JPEG', 0, 0, w, h);
+                i++;
+                setTimeout(step, 30);
+            }, function () { finish(false); });
+        }
+        step();
+    }
+
+    $content.on('click', '#btn-award-cert', function () { openCertOverlay(); });
+
+    // ============ 点击事件：学生奖项按钮 ============
+    $content.on('click', '#btn-stu-calc', function () {
+        reloadBaseData();
+        var r = calcStudentAwards(currentTerm, $('#s-award-exam-name').val());
+        if (r) { renderStudentResult(r); awardDone.stu = true; saveAwardUi(); syncExportBtn(); }
+    });
+    $content.on('click', '#btn-tea-calc', function () {
+        reloadBaseData();
+        var r = calcTeacherAwards(currentTerm, $('#t-award-exam-name').val());
+        if (r) { renderTeacherResult(r); awardDone.tea = true; saveAwardUi(); syncExportBtn(); }
+    });
+    $content.on('click', '#btn-rwd-calc', function () {
+        reloadBaseData();
+        var r = calcTeacherRewards(currentTerm, $('#r-award-exam-name').val());
+        if (r) { renderRewardResult(r); awardDone.rwd = true; saveAwardUi(); syncExportBtn(); }
+    });
+
+    // 只改考试类型也记住，但不清空已有结果
+    $content.on('change', '#s-award-exam-name, #t-award-exam-name, #r-award-exam-name', function () {
+        var id = this.id;
+        if (id.indexOf('s-award') === 0) awardDone.stu = false;
+        else if (id.indexOf('t-award') === 0) awardDone.tea = false;
+        else awardDone.rwd = false;
+        saveAwardUi();
+        syncExportBtn();
+    });
+
+    // ============ 导出入口（顶部统一按钮，按当前 Tab 导出）============
+    $content.on('click', '#btn-award-export', function () {
+        if ($(this).prop('disabled')) return;
+        if (activeTab === 'student') exportStudentList();
+        else if (activeTab === 'teacher') exportTeacherList();
+        else exportRewardList();
+    });
+
+    // ============ 恢复上次现场：保留 Tab / 考试类型，只按最新数据重算内容 ============
+    (function restoreAwardUi() {
+        var s = loadAwardUi();
+        if (!s) return;
+
+        function pick(sel, val) {
+            if (!val) return;
+            var ok = $(sel + ' option').filter(function () { return this.value === val; }).length > 0;
+            if (ok) $(sel).val(val);
+        }
+        pick('#s-award-exam-name', s.stu && s.stu.exam);
+        pick('#t-award-exam-name', s.tea && s.tea.exam);
+        pick('#r-award-exam-name', s.rwd && s.rwd.exam);
+        switchAwardTab(s.tab || 'student');
+
+        var stuExam = $('#s-award-exam-name').val();
+        if (s.stu && s.stu.done && stuExam) {
+            var r1 = silentCalc(function () { return calcStudentAwards(currentTerm, stuExam); });
+            if (r1) { renderStudentResult(r1); awardDone.stu = true; }
+        }
+        var teaExam = $('#t-award-exam-name').val();
+        if (s.tea && s.tea.done && teaExam) {
+            var r2 = silentCalc(function () { return calcTeacherAwards(currentTerm, teaExam); });
+            if (r2) { renderTeacherResult(r2); awardDone.tea = true; }
+        }
+        var rwdExam = $('#r-award-exam-name').val();
+        if (s.rwd && s.rwd.done && rwdExam) {
+            var r3 = silentCalc(function () { return calcTeacherRewards(currentTerm, rwdExam); });
+            if (r3) { renderRewardResult(r3); awardDone.rwd = true; }
+        }
+        saveAwardUi();
+        syncExportBtn();
+    })();
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

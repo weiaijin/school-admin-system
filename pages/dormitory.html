@@ -1,0 +1,2874 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * dormitory.html  政教处 - 宿舍管理（列表式）
+ *
+ * 一个页面一张表：每行 = 一名住校生的住宿安排
+ *   楼层 / 房间号 / 床位号 / 学籍号 / 姓名 / 性别 / 年级 / 班级 / 入住日期 / 备注
+ * 支持：安排住宿（先选楼层按性别过滤学生，多选批量安排同一房间、从起始床位自动连号；
+ *       起始床位填已住的床位号则与该学生同床，一床可睡多人）/
+ *       编辑、单条删除 / 序号左侧勾选后批量删除、楼层房间筛选、关键字搜索、
+ *       房间床位总数（容量）设置与空床统计、
+ *       导出Excel、下载模板（预填全部住校生；开启「分排男女」时模板同样男女分段并预填楼层）、
+ *       导入Excel（预览确认后落库）、分排男女（页面列表按性别重排）
+ *
+ * 数据模型（按学期隔离）：
+ *   sj_dorm_stay_v1 住宿名单：
+ *   {id,term,building,roomNo,bedNo,studentId,studentNo,name,gender,
+ *    gradeName,className,checkInDate,remark,createdAt,updatedAt}
+ *   sj_dorm_room_cfg_v1 房间容量（同楼层同房间一条）：
+ *   {id,term,building,roomNo,capacity,updatedAt}
+ * 旧版 sj_dorm_rooms + sj_dorm_beds 的在住数据首次进入时自动迁移。
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>宿舍管理 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        .dm2-summary-bar{margin-bottom:10px}
+        .dm2-release-tip{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--ds-warn) 35%,transparent);border-radius:var(--ds-r-1);background:color-mix(in srgb,var(--ds-warn) 9%,transparent);color:var(--ds-text-2);font-size:var(--ds-fs-sm)}
+        .dm2-release-tip .btn{flex:0 0 auto}
+        /* 宿舍页三块页签：住宿安排 / 异动记录 / 周末留校，一次只显示一块 */
+        .dm2-tabs{display:flex;gap:8px;flex:0 0 auto;margin-bottom:12px}
+        .dm2-view{display:none;flex:1 1 auto;min-height:0;flex-direction:column}
+        .dm2-view.is-open{display:flex}
+        .dm2-view > .panel{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+        .dm2-view > .panel > .table-card{flex:1 1 auto;min-height:0;overflow:auto}
+        /* 周末留校：多选 / 序号 / 筛选列宽，避免无谓横向滚动 */
+        #dm2-view-weekend .ws-col-chk{width:32px;text-align:center}
+        #dm2-view-weekend .ws-col-num{width:48px;text-align:center;color:var(--ds-text-2)}
+        #dm2-view-weekend .ws-note{min-width:120px}
+        #dm2-view-weekend .ws-reason{min-width:112px}
+        #dm2-view-weekend .ws-row-leave td{background:color-mix(in srgb,var(--ds-danger) 8%,transparent)}
+        .ws-on-stay{--btn-bg:var(--ds-ok,#22c55e);--btn-fg:#fff;--btn-bd:var(--ds-ok,#22c55e)}
+        #ws-sel-count{font-size:var(--ds-fs-xs);color:var(--ds-text-2);white-space:nowrap}
+        #ws-filter-scope option.ws-scope-head{font-weight:600;color:#cbd5e1}
+        /* 周末留校工具条：跟随全局自适应换行，不做内部横滚，更多浮层不被裁剪 */
+        #dm2-view-weekend .panel-toolbar{flex-wrap:wrap;overflow:visible;gap:18px;white-space:normal;align-items:center}
+        #dm2-view-weekend .panel-toolbar > .search-box{flex:0 0 auto;flex-wrap:wrap;gap:8px;white-space:normal}
+        #dm2-view-weekend .panel-toolbar > .btn-group-action{flex:0 0 auto;flex-wrap:wrap;overflow:visible;margin-left:auto;justify-content:flex-end}
+        #dm2-view-weekend .panel-toolbar{overflow-x:visible !important}
+        #dm2-view-weekend .panel-toolbar .form-control,
+        #dm2-view-weekend .panel-toolbar .form-select,
+        #dm2-view-weekend .panel-toolbar .btn{height:30px;white-space:nowrap;flex:0 0 auto}
+        #ws-week{width:64px;min-width:64px;max-width:64px;text-align:center}
+        #ws-filter-scope{width:180px;min-width:180px;max-width:180px}
+        #ws-search{width:220px;min-width:220px;max-width:220px}
+        #ws-range{font-size:12px;color:var(--ds-text-2);white-space:nowrap}
+        /* 住宿安排工具条：跟随全局自适应换行，不做内部横滚，更多浮层不被裁剪 */
+        #dm2-view-stay .panel-toolbar{flex-wrap:wrap;overflow:visible;white-space:normal;align-items:center}
+        #dm2-view-stay .panel-toolbar > .search-box{flex-wrap:wrap}
+        #dm2-view-stay .panel-toolbar > .btn-group-action{flex-wrap:wrap;overflow:visible}
+        #dm2-filter-building,#dm2-filter-room{flex:0 0 120px !important;width:120px !important;min-width:120px !important;max-width:120px !important}
+        #dm2-search{flex:0 0 220px !important;width:220px !important;min-width:220px !important;max-width:220px !important}
+        #dm2-export-mode{flex:0 0 150px !important;width:150px !important;min-width:150px !important;max-width:150px !important}
+        #dm2-view-stay .panel-toolbar{overflow-x:visible !important}
+        #dm2-view-stay .btn-group-action .btn{flex:0 0 auto;flex-shrink:0}
+        .dm2-stat-row{display:flex;flex-wrap:wrap;gap:8px 24px;overflow-x:auto}
+        /* 标题行内联台账：标题 + 关键数字一行显示，数字矮一档，避免占掉一层高度 */
+        .dm2-head-stats{display:flex;align-items:baseline;gap:16px;flex:0 0 auto;white-space:nowrap;overflow:hidden;margin-left:8px}
+        /* 统计紧跟标题左侧：标题块不撑满、整行左对齐（space-between 会把统计甩到最右） */
+        .page-header{justify-content:flex-start}
+        .page-header > .page-head-text{flex:0 1 auto}
+        .dm2-head-stats .dm2-stat{gap:5px}
+        .dm2-head-stats .dm2-stat .lbl{font-size:var(--ds-fs-xs)}
+        .dm2-head-stats .dm2-stat .val{font-size:var(--ds-fs-md);font-weight:700;font-variant-numeric:tabular-nums}
+        .dm2-stat{display:flex;align-items:baseline;gap:6px;flex:none;min-width:0}
+        .dm2-stat .lbl{color:var(--ds-text-3);font-size:var(--ds-fs-xs);white-space:nowrap}
+        .dm2-stat .val{font-size:var(--ds-fs-lg);font-weight:700}
+        .v-blue{color:var(--ds-info)}.v-green{color:var(--ds-ok)}.v-orange{color:var(--ds-warn)}.v-gray{color:var(--ds-text-3)}
+        .v-info{color:var(--ds-info)}.v-warn{color:var(--ds-warn)}.v-danger{color:var(--ds-danger)}
+        .dm2-badge{display:inline-block;padding:1px 9px;border-radius:10px;font-size:var(--ds-fs-xs);font-weight:600;white-space:nowrap}
+        .dm2-badge-m{color:var(--ds-info);border:1px solid var(--ds-line-2);background:color-mix(in srgb,var(--ds-info) 14%,transparent)}
+        .dm2-badge-f{color:var(--ds-danger);border:1px solid var(--ds-line-2);background:color-mix(in srgb,var(--ds-danger) 14%,transparent)}
+        .bed-shared{color:var(--ds-warn);background:color-mix(in srgb,var(--ds-warn) 14%,transparent);border-radius:var(--ds-r-1);padding:0 4px}
+        .col-occ{display:block;font-size:var(--ds-fs-xs);color:var(--ds-text-3);margin-top:1px;line-height:1.3;white-space:nowrap}
+        .col-occ-full{color:var(--ds-danger);font-weight:600}
+        .student-name-cell{color:var(--ds-info);cursor:pointer;text-decoration:underline}
+        .col-room{font-weight:700;white-space:nowrap}.col-bed{font-weight:700;white-space:nowrap}
+        .col-remark{text-align:left;font-size:var(--ds-fs-xs);color:var(--ds-text-2);max-width:180px}
+        .row-missing td{color:var(--ds-text-3)}
+        .bed-pos-down{color:var(--ds-info)}.bed-pos-up{color:var(--ds-warn)}
+        .dm2-bd-cnt{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--ds-bg-elev-3);color:var(--ds-danger);font-size:var(--ds-fs-xs);font-weight:700;line-height:16px}
+        .dm2-bd-cnt:empty{display:none}
+        .dm2-empty-row td{padding:34px;color:var(--ds-text-3);font-size:var(--ds-fs-sm)}
+        .dm2-act-btns{white-space:nowrap}
+        #dm2-f-roomno[readonly]{background:var(--ds-bg-sunken);color:var(--ds-text-3)}
+        .dm2-stu-panel{border:1px solid var(--ds-line);border-radius:var(--ds-r-2);min-height:110px;max-height:240px;overflow-y:auto;background:var(--ds-bg-elev-1)}
+        .dm2-stu-empty{padding:32px 12px;text-align:center;color:var(--ds-text-3);font-size:var(--ds-fs-sm)}
+        .dm2-stu-list{display:flex;flex-direction:column}
+        .dm2-stu-item{display:flex;align-items:center;gap:9px;padding:7px 12px;border-bottom:1px solid var(--ds-line);cursor:pointer;font-size:var(--ds-fs-sm);min-width:0}
+        .dm2-stu-item:last-child{border-bottom:0}.dm2-stu-item:hover{background:var(--ds-bg-hover)}
+        .dm2-stu-item .si-g{font-size:var(--ds-fs-xs);font-weight:700;flex-shrink:0;width:16px}
+        .si-g-f{color:var(--ds-danger)}.si-g-m{color:var(--ds-info)}
+        .dm2-stu-item .si-name{font-weight:600;white-space:nowrap;flex-shrink:0}
+        .si-sub{color:var(--ds-text-3);font-size:var(--ds-fs-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .si-no{color:var(--ds-text-3);font-size:var(--ds-fs-xs);margin-left:auto;white-space:nowrap}
+        .dm2-fb-sum{display:flex;flex-wrap:wrap;gap:6px 22px;margin-bottom:10px;font-size:var(--ds-fs-sm);color:var(--ds-text-2)}
+        .dm2-fb-sum b{font-size:var(--ds-fs-md)}
+        .dm2-fb-table{width:100%;border-collapse:collapse;font-size:var(--ds-fs-sm)}
+        .dm2-fb-table th,.dm2-fb-table td{border:1px solid var(--ds-line);padding:6px 8px;text-align:center}
+        .dm2-fb-table thead th{background:var(--ds-bg-elev-2);color:var(--ds-text-2);font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:1}
+        .fb-beds{text-align:left;color:var(--ds-ok);font-weight:600;line-height:1.6}
+        .fb-none{text-align:left;color:var(--ds-text-3)}.fb-full{color:var(--ds-danger);font-weight:600}.fb-cap-none{color:var(--ds-text-3)}
+        .dm2-fb-empty{padding:36px;text-align:center;color:var(--ds-text-3);font-size:var(--ds-fs-sm)}
+        .fb-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+        .fb-chip{border:1px solid var(--ds-line);background:var(--ds-bg-elev-2);color:var(--ds-text-2);border-radius:999px;padding:3px 12px;font-size:var(--ds-fs-sm);cursor:pointer;line-height:1.6}
+        .fb-chip.on{background:var(--ds-primary);border-color:var(--ds-primary);color:#fff;font-weight:600}
+        .fb-toolbar select{max-width:150px}
+        .dm2-fb-table tr.fb-room-empty td{background:color-mix(in srgb, var(--ds-ok) 9%, transparent)}
+        .fb-free-cell{color:var(--ds-ok);font-weight:700}
+        .fb-go{white-space:nowrap}
+        /* 空床位排查：固定高度，只让表格内部滚动，切换筛选时窗口不跳动 */
+        #dm2FreeBedModal .modal-dialog{height:80vh;max-height:80vh;margin-top:10vh}
+        #dm2FreeBedModal .modal-content{height:100%;max-height:100%;overflow:hidden}
+        #dm2FreeBedModal .modal-body{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:8px}
+        #dm2FreeBedModal .fb-toolbar,
+        #dm2FreeBedModal .dm2-fb-sum{flex:0 0 auto}
+        #dm2FreeBedModal #dm2-fb-detail{flex:1 1 auto;min-height:0;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-1)}
+        #dm2FreeBedModal .dm2-fb-table thead th{top:0}
+        #dm2FreeBedModal .dm2-fb-table{margin-bottom:0}
+        #dm2FreeBedModal .dm2-fb-empty{padding-top:60px}
+        #dm2FreeBedModal .modal-dialog{width:min(1180px,95vw);max-width:95vw}
+        #dm2FreeBedModal .dm2-fb-table{table-layout:fixed}
+        #dm2FreeBedModal .dm2-fb-table th,
+        #dm2FreeBedModal .dm2-fb-table td{padding:7px 6px}
+        #dm2FreeBedModal .dm2-fb-table td:nth-child(1),
+        #dm2FreeBedModal .dm2-fb-table td:nth-child(2),
+        #dm2FreeBedModal .dm2-fb-table th:nth-child(1),
+        #dm2FreeBedModal .dm2-fb-table th:nth-child(2){white-space:nowrap}
+        #dm2FreeBedModal .dm2-fb-table td:nth-child(n+3):nth-child(-n+6){white-space:nowrap;font-variant-numeric:tabular-nums}
+        #dm2FreeBedModal .dm2-fb-table td:last-child{white-space:nowrap}
+        #dm2FreeBedModal .fb-beds{line-height:1.9}
+        #dm2FreeBedModal .fb-bed-one{display:inline-block;white-space:nowrap;margin-right:10px}
+        .dm2-scroll-box{max-height:340px;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-1)}
+        .dm2-head-box{display:flex;flex-wrap:wrap;gap:6px 14px}
+        .dm2-head-label{display:inline-flex;align-items:center;gap:4px;font-weight:400;cursor:pointer;white-space:nowrap}
+        .dm2-lock{color:var(--ds-text-3);font-size:var(--ds-fs-xs)}
+        .dm2-alert-err{background:color-mix(in srgb,var(--ds-danger) 12%,transparent);border-left:3px solid var(--ds-danger);padding:6px 10px;border-radius:var(--ds-r-1);color:var(--ds-danger);max-height:130px;overflow:auto}
+        .dm2-alert-warn{background:color-mix(in srgb,var(--ds-warn) 12%,transparent);border-left:3px solid var(--ds-warn);padding:6px 10px;border-radius:var(--ds-r-1);color:var(--ds-warn);max-height:130px;overflow:auto}
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 安排/编辑 住宿 弹窗 -->
+<div class="modal fade" id="dm2StayModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dm2-modal-title">安排住宿</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="dm2-f-id" value="">
+        <!-- ① 先选楼层（男生一楼/女生二楼，同时决定可选学生的性别） -->
+        <div class="mb-3">
+          <label class="form-label">① 楼层 <span class="text-danger">*</span></label>
+          <select class="form-select" id="dm2-f-building">
+            <option value="">— 请选择楼层 —</option>
+            <option value="男生一楼">男生一楼（安排男生）</option>
+            <option value="女生二楼">女生二楼（安排女生）</option>
+          </select>
+          <div class="text-muted small mt-1">选择楼层后，下方只列出对应性别的住校生</div>
+        </div>
+        <!-- ② 房间与床位 -->
+        <div class="row g-2 mb-3">
+          <div class="col-4">
+            <label class="form-label">② 房间号 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="dm2-f-roomno" placeholder="如：101">
+          </div>
+          <div class="col-4">
+            <label class="form-label">起始床位号 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="dm2-f-bedno" placeholder="如：01">
+            <div class="text-muted small mt-1">只填两位序号，完整编号自动生成（如 1号宿舍 → <span id="dm2-bedno-hint">1-01（下铺）</span>）；单号下铺、双号上铺</div>
+          </div>
+          <div class="col-4">
+            <label class="form-label">房间床位总数</label>
+            <input type="number" class="form-control" id="dm2-f-capacity" min="1" max="200" placeholder="如：8">
+          </div>
+        </div>
+        <!-- ③ 多选住校生（左侧勾选方框；已安排住宿的学生不再列出） -->
+        <div class="mb-3">
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+            <label class="form-label mb-0">③ 住校学生（勾选方框可多选批量安排） <span class="text-danger">*</span></label>
+            <div class="d-flex align-items-center gap-2">
+              <input type="text" class="form-control form-control-sm" id="dm2-f-stuq" placeholder="搜索姓名/班级/学籍号">
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="dm2-stu-all">全选</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="dm2-stu-none">清除</button>
+            </div>
+          </div>
+          <div class="dm2-stu-panel">
+            <div class="dm2-stu-empty" id="dm2-stu-empty">请先在上方选择楼层</div>
+            <div class="dm2-stu-list" id="dm2-f-student-list"></div>
+          </div>
+          <div class="d-flex justify-content-between mt-1">
+            <span class="text-muted small">仅列出本学期「住校」且尚未安排住宿的学生，已安排的不再显示</span>
+            <span class="small fw-bold" id="dm2-stu-sel-info">已选 0 人</span>
+          </div>
+          <div class="small mt-1" id="dm2-bed-plan"></div>
+        </div>
+        <!-- ④ 其他 -->
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label">入住日期 <span class="text-danger">*</span></label>
+            <input type="date" class="form-control" id="dm2-f-date">
+          </div>
+          <div class="col-6">
+            <label class="form-label">备注</label>
+            <input type="text" class="form-control" id="dm2-f-remark" placeholder="选填">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="dm2-btn-save">保存安排</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 空床位排查弹窗 -->
+<div class="modal fade" id="dm2FreeBedModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">空床位排查</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="fb-toolbar">
+          <button type="button" class="fb-chip on" data-f="all">全部房间</button>
+          <button type="button" class="fb-chip" data-f="free">有空床</button>
+          <button type="button" class="fb-chip" data-f="empty">整间空</button>
+          <button type="button" class="fb-chip" data-f="full">已满</button>
+          <select class="form-select form-select-sm" id="dm2-fb-building"><option value="">全部楼层</option></select>
+        </div>
+        <div class="dm2-fb-sum" id="dm2-fb-sum"></div>
+        <div id="dm2-fb-detail"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="text-muted small me-auto">仅统计已设置「房间床位总数」的房间；空床按床位号计算，同床多人只占 1 床</span>
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 导入预览确认弹窗 -->
+<div class="modal fade" id="dm2ImportModal" tabindex="-1" aria-labelledby="dm2-imp-title">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dm2-imp-title">宿舍住宿导入确认</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div id="dm2-imp-summary"></div>
+        <div id="dm2-imp-err"></div>
+        <div id="dm2-imp-warn"></div>
+        <div id="dm2-imp-detail" class="dm2-scroll-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-sm btn-primary" id="dm2-imp-ok">确认导入</button>
+      </div>
+    </div>
+  </div>
+</div>
+<input type="file" id="dm2ImportFile" accept=".xlsx,.xls" hidden>
+
+<!-- 设置舍长弹窗 -->
+<div class="modal fade" id="dm2HeadModal" tabindex="-1" aria-labelledby="dm2-head-title">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dm2-head-title">设置宿舍舍长</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="text-muted mb-2">勾选老师姓名即可设为该宿舍的舍长，同一个宿舍可多选；一位老师只能担任一个宿舍的舍长，已被其他宿舍选走的老师不可再选。</div>
+        <div id="dm2-head-list" class="dm2-scroll-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-sm btn-primary" id="dm2-head-save">保存舍长</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 释放床位弹窗（名册已非住校：写异动流水 + 原床位记录置退宿，不删除记录、不改名册） -->
+<div class="modal fade" id="dm2ExitModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">释放床位</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-secondary py-2 mb-2" id="dm2-exit-info">—</div>
+        <p class="text-muted small mb-3">住宿性质以学生名册为准，此处只释放床位、保留历史记录。</p>
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label">退宿日期 <span class="text-danger">*</span></label>
+            <input type="date" class="form-control" id="dm2-exit-date">
+          </div>
+          <div class="col-6">
+            <label class="form-label">退宿原因 <span class="text-danger">*</span></label>
+            <select class="form-select" id="dm2-exit-reason">
+              <option value="名册调整">名册调整</option>
+              <option value="走读">走读</option>
+              <option value="违纪退宿">违纪退宿</option>
+              <option value="转学">转学</option>
+              <option value="退学">退学</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label">经办人</label>
+            <input type="text" class="form-control" id="dm2-exit-operator" placeholder="经手人姓名">
+          </div>
+          <div class="col-6">
+            <label class="form-label">审批人 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="dm2-exit-approver" placeholder="审批人姓名">
+          </div>
+          <div class="col-6">
+            <label class="form-label">审批日期 <span class="text-danger">*</span></label>
+            <input type="date" class="form-control" id="dm2-exit-approveDate">
+          </div>
+          <div class="col-6">
+            <label class="form-label">关联退费金额（元）</label>
+            <input type="number" class="form-control" id="dm2-exit-refund" min="0" step="0.01" placeholder="选填">
+          </div>
+          <div class="col-12">
+            <label class="form-label">备注</label>
+            <input type="text" class="form-control" id="dm2-exit-remark" placeholder="选填">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="dm2-exit-ok">确认释放床位</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('dormitory', { title: '宿舍管理', breadcrumb: '系统首页 / 宿舍管理' });
+    $content.addClass('is-fill');
+    var esc = SJ.Utils.escape;
+    var term = SJ.Utils.getCurrentTerm();
+
+    var STORE_KEY = 'sj_dorm_stay_v1';
+    var ROOM_CFG_KEY = 'sj_dorm_room_cfg_v1';
+    var MOVE_KEY = SJ.KEYS.DORM_MOVEMENTS;   // 住宿异动流水：入住/调房/退宿
+
+    // ========== 基础档案 ==========
+    var grades = SJ.Dao.listByTerm(SJ.KEYS.GRADES, term);
+    var classes = SJ.Dao.listByTerm(SJ.KEYS.CLASSES, term);
+    // 退学学生不再参与住宿安排（住宿名单/床位/导入均不显示）
+    var allStudentsOfTerm = SJ.Dao.listByTerm(SJ.KEYS.STUDENTS, term);
+    var dropoutIds = {};
+    allStudentsOfTerm.forEach(function (s) { if (s.dropout) dropoutIds[s.id] = 1; });
+    var students = allStudentsOfTerm.filter(function (s) { return !s.dropout; });
+
+    var stuMap = {}, stuByNo = {};
+    students.forEach(function (s) {
+        stuMap[s.id] = s;
+        if (s.studentNo) stuByNo[String(s.studentNo)] = s;
+    });
+    function gradeNameById(gid) {
+        var g = grades.filter(function (x) { return x.id === gid; })[0];
+        return g ? g.name : '';
+    }
+    function classNameOf(s) {
+        var c = classes.filter(function (x) { return x.id === s.classId; })[0];
+        return c ? c.name : (s.className || '');
+    }
+    // 住校生判定：只认名册 boarder=1（住校）/ 4（住校+胶农）；走读、走读+胶农、退学、空值一律非住校
+    // 宿舍页不写名册 boarder，住宿性质以学生名册为唯一权威口径
+    function isBoarder(s) {
+        var b = (s.boarder === null || s.boarder === undefined) ? '' : String(s.boarder);
+        return b === '1' || b === '4';
+    }
+    var boarders = students.filter(isBoarder);
+    var lastPendingList = [];   // 待安排住校生名单（refreshView 每次刷新时重建，供导入完成后点名提示）
+    var releaseCandidateIds = []; // 名册已非住校（含已删除）但本学期仍在住的住宿记录 id，供「一键释放床位」
+
+    // 名册口径核对（针对一条在住住宿记录）：
+    //   boarder    = 名册仍住校（应先到名册改住宿情况，不可在此释放床位）
+    //   nonboarder = 名册已非住校（走读/走读+胶农/退学/空值），可释放床位
+    //   missing    = 名册中已不存在该生（被删除），可释放床位
+    function rosterStateOfRec(rec) {
+        var s = null;
+        if (rec.studentId && stuMap[rec.studentId]) s = stuMap[rec.studentId];
+        else if (rec.studentNo && stuByNo[String(rec.studentNo)]) s = stuByNo[String(rec.studentNo)];
+        if (!s) return 'missing';
+        var b = (s.boarder === null || s.boarder === undefined) ? '' : String(s.boarder);
+        return (b === '1' || b === '4') ? 'boarder' : 'nonboarder';
+    }
+
+    // ========== 数据层 ==========
+    function getAll() { return SJ.Dao.list(STORE_KEY); }
+    function getStays() {
+        // 本学期在住记录：排除已退学学生、以及已办理退宿的历史记录（不参与在住/床位/空床统计）
+        return getAll().filter(function (x) {
+            if (x.term !== term) return false;
+            if (x.status === '退宿' || x.checkOutDate) return false;
+            return !(x.studentId && dropoutIds[x.studentId]);
+        });
+    }
+    function saveAll(arr) { SJ.Dao.save(STORE_KEY, arr); }
+
+    // ========== 住宿异动流水（sj_dorm_movements） ==========
+    function getMoves() { return SJ.Dao.list(MOVE_KEY) || []; }
+    function saveMoves(arr) { SJ.Dao.save(MOVE_KEY, arr); }
+    function currentOperator() {
+        var u = SJ.Auth.currentUser();
+        return (u && (u.name || u.username)) || '';
+    }
+    function bedLabelOfRec(r) {
+        if (!r) return '';
+        var room = String(r.roomNo || '').trim();
+        return (String(r.building || '').trim() + (room ? ' ' + room + ' ' + bedLabel(room, r.bedNo || 1) : '')).trim();
+    }
+    function writeDormMove(rec) {
+        var all = getMoves();
+        rec.id = rec.id || SJ.Utils.genId('DM');
+        rec.term = rec.term || term;
+        rec.createdAt = Date.now();
+        all.push(rec);
+        saveMoves(all);
+    }
+
+    // ========== 周末留校登记（sj_weekend_stay_v1，仅登记离校人员；默认全部留校） ==========
+    // 顶部页签：住宿安排 / 异动记录 / 周末留校；记忆在 URL hash，不落 localStorage
+    var dm2Tab = (function () { var h = (location.hash || '').replace('#', ''); return ['stay', 'weekend'].indexOf(h) >= 0 ? h : 'stay'; })();
+    var wsWeek = 0;                 // 当前周次（0 = 尚未初始化，定位到本周）
+    var wsLeave = {};               // studentId -> { reason, note }，仅离校者；不在条目里 = 留校
+    var wsRegistered = false;        // 当前周是否已有登记文档
+    var wsFilter = { keyword: '', scope: '' };  // 临时筛选：scope 为 '' / 'g:年级id' / 'c:班级id' / 'n:未分班'；切周保留，不写库
+    var wsSelected = {};            // studentId -> true，临时选中：切周/保存成功后清空
+    var wsSelTimer = null;
+
+    function wsBoarderLabel(s) {
+        var b = String(s.boarder == null ? '' : s.boarder);
+        return b === '4' ? '住校（胶农）' : '住校';
+    }
+    function wsSortedBoarders() {
+        return boarders.slice().sort(function (a, b) {
+            var ca = classNameOf(a) || '', cb = classNameOf(b) || '';
+            if (ca !== cb) return ca.localeCompare(cb, 'zh-CN');
+            return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+        });
+    }
+    function wsLoadDoc() {
+        var doc = SJ.WeekendStay.get(term, wsWeek);
+        wsRegistered = !!doc;
+        wsLeave = {};
+        if (doc && doc.records) {
+            doc.records.forEach(function (r) {
+                if (r && r.studentId && r.stay === false) {
+                    wsLeave[r.studentId] = { reason: r.reason || '回家', note: r.note || '' };
+                }
+            });
+        }
+    }
+    // 住校生是否有效分班（有 classId 且班级名册存在）
+    function wsValidClass(s) {
+        if (!s.classId) return false;
+        return classes.some(function (c) { return c.id === s.classId; });
+    }
+    // 筛选结果：scope（年级/班级/未分班）AND 关键词（姓名/学号/班级名/备注），互不覆盖
+    function wsFilteredBoarders() {
+        var kw = $.trim(wsFilter.keyword).toLowerCase();
+        var sc = wsFilter.scope || '';
+        return wsSortedBoarders().filter(function (s) {
+            if (sc.indexOf('g:') === 0) { if (String(s.gradeId || '') !== sc.slice(2)) return false; }
+            else if (sc.indexOf('c:') === 0) { if (String(s.classId || '') !== sc.slice(2)) return false; }
+            else if (sc === 'n:') { if (wsValidClass(s)) return false; }
+            if (kw) {
+                var lv = wsLeave[s.id];
+                var hay = [s.name, s.studentNo, classNameOf(s), s.remark, lv ? lv.reason : '', lv ? lv.note : '']
+                    .map(function (x) { return String(x || '').toLowerCase(); }).join(' ');
+                if (hay.indexOf(kw) < 0) return false;
+            }
+            return true;
+        });
+    }
+    // 住校生反查：有住校生的年级 id 集合
+    function wsBoarderGradeIds() {
+        var m = {};
+        boarders.forEach(function (s) { if (s.gradeId) m[s.gradeId] = 1; });
+        return m;
+    }
+    // 住校生反查：有住校生的班级 id 集合
+    function wsBoarderClassIds() {
+        var m = {};
+        boarders.forEach(function (s) { if (s.classId) m[s.classId] = 1; });
+        return m;
+    }
+    // 是否存在未有效分班的住校生
+    function wsHasUnassigned() {
+        return boarders.some(function (s) { return !wsValidClass(s); });
+    }
+    function wsGradeEnabled(g) {
+        if (g.enabled === false) return false;
+        if (g.status !== undefined && g.status !== '' && g.status !== '1') return false;
+        return true;
+    }
+    // 班级完整名：年级名 + 班级名（如「一年级1班」）
+    function wsClassFullName(c) { return (gradeNameById(c.gradeId) || '') + (c.name || ''); }
+    // 单分组下拉：只列有住校生的年级/班级；标题行不可选，真选项带 g:/c: 前缀
+    function wsBuildScopeOptions() {
+        var gradeIds = wsBoarderGradeIds();
+        var classIds = wsBoarderClassIds();
+        var valid = { '': 1 };
+        var html = '<option value="">全部年级班级</option>';
+        grades.forEach(function (g) {
+            if (!wsGradeEnabled(g) || !gradeIds[g.id]) return;
+            valid['g:' + g.id] = 1;
+            var selG = wsFilter.scope === 'g:' + g.id ? ' selected' : '';
+            html += '<option value="g:' + esc(g.id) + '" class="ws-scope-head"' + selG + '>' + esc(g.name) + '（全部班级）</option>';
+            classes.filter(function (c) {
+                return classIds[c.id] && String(c.gradeId || '') === String(g.id);
+            }).forEach(function (c) {
+                valid['c:' + c.id] = 1;
+                var selC = wsFilter.scope === 'c:' + c.id ? ' selected' : '';
+                html += '<option value="c:' + esc(c.id) + '"' + selC + '>　　' + esc(wsClassFullName(c)) + '</option>';
+            });
+        });
+        if (wsHasUnassigned()) {
+            valid['n:'] = 1;
+            var selN = wsFilter.scope === 'n:' ? ' selected' : '';
+            html += '<option value="n:" class="ws-scope-head"' + selN + '>未分班</option>';
+        }
+        // 选中值失效（退宿/切学期/年级停用/被裁剪）→ 回落「全部」
+        if (wsFilter.scope && !valid[wsFilter.scope]) wsFilter.scope = '';
+        $('#ws-filter-scope').html(html);
+    }
+    // 当前筛选结果中被选中的 studentId 列表
+    function wsSelectedFilteredIds() {
+        return wsFilteredBoarders().filter(function (s) { return !!wsSelected[s.id]; }).map(function (s) { return s.id; });
+    }
+    // 表头全选框：仅作用于当前筛选结果，支持半选态
+    function wsSyncCheckAll() {
+        var list = wsFilteredBoarders();
+        var box = $('#ws-check-all')[0];
+        if (!box) return;
+        if (!list.length) { box.checked = false; box.indeterminate = false; return; }
+        var n = list.filter(function (s) { return wsSelected[s.id]; }).length;
+        box.checked = n === list.length;
+        box.indeterminate = n > 0 && n < list.length;
+        $('#ws-sel-count').text('已选 ' + n + ' 人');
+    }
+    function applyDm2Tab() {
+        ['stay', 'weekend'].forEach(function (k) {
+            var on = k === dm2Tab;
+            $('#dm2-view-' + k).toggleClass('is-open', on);
+            $('[data-dm2-tab="' + k + '"]').toggleClass('btn-primary', on).toggleClass('btn-outline-secondary', !on);
+        });
+    }
+    function renderWeekend() {
+        if (!(wsWeek >= 1)) { wsWeek = SJ.WeekendStay.weekOfDate(term, SJ.Utils.today()); }
+        var rng = SJ.WeekendStay.weekRange(term, wsWeek);
+        $('#ws-week').val(wsWeek);
+        $('#ws-range').text(rng.weekStart + ' ~ ' + rng.weekEnd);
+        // 统计按当前筛选结果同步重算
+        var list = wsFilteredBoarders();
+        var leftN = list.filter(function (s) { return !!wsLeave[s.id]; }).length;
+        var sm = { boarders: list.length, left: leftN, stay: Math.max(0, list.length - leftN) };
+        var estTip = wsRegistered ? ''
+            : ' <span class="text-muted small">（未登记，默认全部留校）</span>';
+        $('#ws-stats').html(
+            '<div class="dm2-stat"><span class="lbl">住校生</span><span class="val">' + sm.boarders + '</span></div>' +
+            '<div class="dm2-stat"><span class="lbl">留校</span><span class="val v-green">' + sm.stay + '</span></div>' +
+            '<div class="dm2-stat"><span class="lbl">离校</span><span class="val v-danger">' + sm.left + '</span></div>' +
+            estTip
+        );
+        wsBuildScopeOptions();
+        if (!list.length) {
+            $('#ws-tbody').html('<tr><td colspan="10" class="empty-tip">' + (boarders.length ? '当前筛选条件下暂无住校生' : '本学期暂无住校生') + '</td></tr>');
+            wsSyncCheckAll();
+            return;
+        }
+        var reasonOptions = ['回家', '看病', '请假', '其他'];
+        var html = '', lastCls = null, serial = 0;
+        list.forEach(function (s) {
+            var cls = classNameOf(s) || '未分班';
+            if (cls !== lastCls) {
+                html += '<tr class="ws-group"><td colspan="10">' + esc(cls) + '</td></tr>';
+                lastCls = cls;
+            }
+            serial++;
+            var lv = wsLeave[s.id];
+            var isLeave = !!lv;
+            var reason = lv ? (lv.reason || '回家') : '回家';
+            var note = lv ? lv.note : '';
+            var checked = wsSelected[s.id] ? ' checked' : '';
+            var reasonOpts = reasonOptions.map(function (r) {
+                return '<option value="' + esc(r) + '"' + (reason === r ? ' selected' : '') + '>' + esc(r) + '</option>';
+            }).join('');
+            html += '<tr data-sid="' + esc(s.id) + '"' + (isLeave ? ' class="ws-row-leave"' : '') + '>' +
+                '<td class="ws-col-chk"><input type="checkbox" class="ws-row-check" data-id="' + esc(s.id) + '"' + checked + ' title="选择该生"></td>' +
+                '<td class="ws-col-num">' + serial + '</td>' +
+                '<td>' + esc(cls) + '</td>' +
+                '<td>' + esc(s.studentNo || '') + '</td>' +
+                '<td class="col-name">' + esc(s.name || '') + '</td>' +
+                '<td>' + esc(normGender(s.gender) || '-') + '</td>' +
+                '<td>' + esc(wsBoarderLabel(s)) + '</td>' +
+                '<td><button type="button" class="btn btn-sm ' + (isLeave ? 'btn-outline-danger' : 'ws-on-stay') + ' ws-toggle" data-id="' + esc(s.id) + '">' + (isLeave ? '离校' : '留校') + '</button></td>' +
+                '<td><select class="form-select form-select-sm ws-reason" data-id="' + esc(s.id) + '"' + (isLeave ? '' : ' disabled') + '>' + reasonOpts + '</select></td>' +
+                '<td><input type="text" class="form-control form-control-sm ws-note" data-id="' + esc(s.id) + '" value="' + esc(note) + '" placeholder="备注（选填）"' + (isLeave ? '' : ' disabled') + '></td>' +
+            '</tr>';
+        });
+        $('#ws-tbody').html(html);
+        wsSyncCheckAll();
+    }
+
+    function getAllRoomCfg() { return SJ.Dao.list(ROOM_CFG_KEY); }
+    function getRoomCfgs() {
+        return getAllRoomCfg().filter(function (x) { return x.term === term; });
+    }
+    function saveAllRoomCfg(arr) { SJ.Dao.save(ROOM_CFG_KEY, arr); }
+    /** 本学期容量表：roomKey → capacity(正整数) */
+    function roomCapMap() {
+        var m = {};
+        getRoomCfgs().forEach(function (r) {
+            var cap = parseInt(r.capacity, 10);
+            if (cap >= 1) m[roomKey(r.building, r.roomNo)] = cap;
+        });
+        return m;
+    }
+    /** 本学期各房间已占用床位数（同床多人只算 1 床；无效床位号不计）：roomKey → 床位数 */
+    function roomBedOccMap(stays) {
+        var m = {};
+        (stays || getStays()).forEach(function (r) {
+            var n = parseInt(r.bedNo, 10);
+            if (!r.roomNo || !(n >= 1)) return;
+            var k = roomKey(r.building, r.roomNo);
+            var beds = m[k] || (m[k] = {});
+            beds[n] = 1;
+        });
+        var out = {};
+        Object.keys(m).forEach(function (k) { out[k] = Object.keys(m[k]).length; });
+        return out;
+    }
+    /** 各房间每个床位号的在住人数（按学生去重）：roomKey → { 床位号: 人数 } */
+    function roomBedHeadsMap(stays) {
+        var m = {}, seen = {};
+        (stays || getStays()).forEach(function (r) {
+            var n = parseInt(r.bedNo, 10);
+            if (!r.roomNo || !(n >= 1)) return;
+            var k = roomKey(r.building, r.roomNo);
+            var sk = k + '||' + n + '||' + (r.studentId || r.id);
+            if (seen[sk]) return;
+            seen[sk] = 1;
+            var beds = m[k] || (m[k] = {});
+            beds[n] = (beds[n] || 0) + 1;
+        });
+        return m;
+    }
+    /**
+     * 单房间床位统计（空床只按容量内 1..capacity 的有效床位号计算）：
+     * heads 在住人数（按学生去重）、used 已占床位（同床只算 1 床）、free 空床位、
+     * coSleep 同床人数、noBed 无有效床位号人数、over 超出容量的床位数
+     */
+    function roomBedStats(building, roomNo, capacity, stays) {
+        var cap = parseInt(capacity, 10) || 0;
+        var heads = {}, beds = {}, noBed = 0, over = 0;
+        (stays || getStays()).forEach(function (r) {
+            if (r.building !== building || String(r.roomNo) !== String(roomNo)) return;
+            var sid = r.studentId || r.id;
+            if (heads[sid]) return;
+            heads[sid] = 1;
+            var n = parseInt(r.bedNo, 10);
+            if (!(n >= 1)) { noBed++; return; }
+            if (cap && n > cap) { over++; return; }
+            beds[n] = 1;
+        });
+        var used = Object.keys(beds).length;
+        var validHeads = Object.keys(heads).length - noBed - over;
+        return {
+            heads: Object.keys(heads).length,
+            used: used,
+            free: Math.max(cap - used, 0),
+            coSleep: Math.max(validHeads - used, 0),
+            noBed: noBed,
+            over: over
+        };
+    }
+    /** 写入/更新某房间容量（capacity 为空时不改动已有配置） */
+    function upsertRoomCapacity(building, roomNo, capacity) {
+        var cap = parseInt(capacity, 10);
+        if (!(cap >= 1)) return;
+        var all = getAllRoomCfg();
+        var cur = all.filter(function (x) { return x.term === term; });
+        var other = all.filter(function (x) { return x.term !== term; });
+        var k = roomKey(building, roomNo);
+        var found = null;
+        cur.forEach(function (r) { if (roomKey(r.building, r.roomNo) === k) found = r; });
+        if (found) {
+            found.capacity = cap;
+            found.updatedAt = Date.now();
+        } else {
+            cur.push({
+                id: SJ.Utils.genId('DC'), term: term,
+                building: building, roomNo: roomNo, capacity: cap, updatedAt: Date.now()
+            });
+        }
+        saveAllRoomCfg(other.concat(cur));
+    }
+
+    /** 删除住宿安排后联动清理：本学期已无人在住的房间，其容量配置一并清除（保证统计随名单归零） */
+    function pruneEmptyRoomCfgs() {
+        var occ = {};
+        getStays().forEach(function (r) { occ[roomKey(r.building, r.roomNo)] = 1; });
+        var all = getAllRoomCfg();
+        var kept = all.filter(function (r) {
+            return r.term !== term || occ[roomKey(r.building, r.roomNo)];
+        });
+        if (kept.length !== all.length) saveAllRoomCfg(kept);
+    }
+
+    /** 学生展示信息：优先取当前档案，取不到（已离校/跨学期）用快照 */
+    function stuInfo(rec) {
+        var s = (rec.studentId && stuMap[rec.studentId]) ||
+                (rec.studentNo && stuByNo[String(rec.studentNo)]) || null;
+        if (s) {
+            return {
+                id: s.id, no: s.studentNo || '', name: s.name || rec.name || '',
+                gender: s.gender || rec.gender || '',
+                grade: gradeNameById(s.gradeId) || rec.gradeName || '',
+                cls: classNameOf(s) || rec.className || '', live: true
+            };
+        }
+        return {
+            id: rec.studentId || '', no: rec.studentNo || '', name: rec.name || '',
+            gender: rec.gender || '', grade: rec.gradeName || '',
+            cls: rec.className || '', live: false
+        };
+    }
+
+    function roomKey(building, roomNo) { return building + '||' + roomNo; }
+    function occKey(building, roomNo, bedNo) { return building + '||' + roomNo + '||' + bedNo; }
+
+    // 床位号展示规则：房间号中的数字编号 + '-' + 两位序号，并标注上下铺
+    // 如 房间号「1号男宿舍」→ 1-01（下铺）、1-02（上铺）；单号下铺、双号上铺
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+    function roomNoPrefix(roomNo) {
+        var m = String(roomNo || '').match(/\d+/);
+        return m ? m[0] : '';
+    }
+    /** 上下铺：单号 = 下铺，双号 = 上铺 */
+    function bedPos(bedNo) {
+        return (parseInt(bedNo, 10) || 1) % 2 === 0 ? '上铺' : '下铺';
+    }
+    function bedBase(roomNo, bedNo) {
+        var n = parseInt(bedNo, 10) || 1;
+        var pfx = roomNoPrefix(roomNo);
+        return pfx ? (pfx + '-' + pad2(n)) : pad2(n);
+    }
+    /** 纯文本床位号（用于导出、导入、提示文字）：1-01（下铺） */
+    function bedLabel(roomNo, bedNo) {
+        return bedBase(roomNo, bedNo) + '（' + bedPos(bedNo) + '）';
+    }
+    /** 带颜色的床位号（下铺蓝色、上铺橙色），用于页面表格展示 */
+    function bedLabelHtml(roomNo, bedNo) {
+        var pos = bedPos(bedNo);
+        return esc(bedBase(roomNo, bedNo)) +
+            '<span class="bed-pos ' + (pos === '上铺' ? 'bed-pos-up' : 'bed-pos-down') + '">（' + pos + '）</span>';
+    }
+    /**
+     * 解析床位输入：界面上只填两位序号「01」，也兼容完整编号「1-01 / 101-2 / 1-01（下铺）」 → 房间内序号（整数）
+     * 横杠前为房间号（任意字符），横杠后数字为序号；纯数字直接按序号处理；末尾「（上铺）/（下铺）」自动忽略
+     * @returns {{val:number}|{error:boolean,text:string}|{empty:boolean}}
+     */
+    function parseBedCell(v) {
+        if (v === null || v === undefined || v === '') return { empty: true };
+        var t = String(v).trim().replace(/[（(]\s*[上下]铺?\s*[）)]$/, '').trim();
+        if (!t) return { empty: true };
+        var m = t.match(/^.+[-–—]\s*0*(\d{1,3})$/);  // 房间号(可含中文)-序号，取最后一个横杠后的数字
+        if (m) { var n1 = parseInt(m[1], 10); return n1 >= 1 ? { val: n1 } : { error: true, text: t }; }
+        if (/^\d+$/.test(t)) { var n2 = parseInt(t, 10); return n2 >= 1 ? { val: n2 } : { error: true, text: t }; }
+        return { error: true, text: t };
+    }
+
+    function sortStays(a, b) {
+        // 只载入未安排的记录（楼层/房间为空）排在列表末尾
+        var ea = !(a.building && a.roomNo), eb = !(b.building && b.roomNo);
+        if (ea !== eb) return ea ? 1 : -1;
+        var d = String(a.building || '').localeCompare(String(b.building || ''), 'zh-CN');
+        if (d) return d;
+        var na = parseInt(String(a.roomNo || '').replace(/\D/g, ''), 10) || 0;
+        var nb = parseInt(String(b.roomNo || '').replace(/\D/g, ''), 10) || 0;
+        if (na !== nb) return na - nb;
+        d = String(a.roomNo || '').localeCompare(String(b.roomNo || ''), 'zh-CN', { numeric: true });
+        if (d) return d;
+        return (parseInt(a.bedNo, 10) || 0) - (parseInt(b.bedNo, 10) || 0);
+    }
+
+    /** 分排男女：先按性别（男→女→未知）归组，组内再按楼层→房间→床位排整齐 */
+    function genderRank(r) {
+        var g = normGender(stuInfo(r).gender);
+        return g === '男' ? 0 : (g === '女' ? 1 : 2);
+    }
+    function sortStaysByGender(a, b) {
+        var ga = genderRank(a), gb = genderRank(b);
+        if (ga !== gb) return ga - gb;
+        return sortStays(a, b);
+    }
+
+    /** 该房间下一个空床位（忽略 ignoreId 这条记录本身；capacity 限制最大床位） */
+    function nextFreeBed(building, roomNo, ignoreId, capacity) {
+        var used = {};
+        getStays().forEach(function (r) {
+            if (r.id === ignoreId) return;
+            if (r.building === building && String(r.roomNo) === String(roomNo)) {
+                used[parseInt(r.bedNo, 10)] = true;
+            }
+        });
+        var n = 1;
+        while (used[n]) n++;
+        if (capacity && n > capacity) return 0; // 0 表示房间已满
+        return n;
+    }
+
+    // ========== 旧版数据迁移（房间+在住床位 → 平铺住宿名单） ==========
+    function migrateOldData() {
+        var FLAG_KEY = 'sj_dorm_stay_migrated_v1';
+        var flag = {};
+        try { flag = JSON.parse(localStorage.getItem(FLAG_KEY) || '{}') || {}; } catch (e) { flag = {}; }
+        if (flag[term]) return;
+        var stays = getStays();
+        if (stays.length === 0 && SJ.KEYS.DORM_BEDS && SJ.KEYS.DORM_ROOMS) {
+            var oldRooms = SJ.Dao.listByTerm(SJ.KEYS.DORM_ROOMS, term);
+            var roomMap = {};
+            oldRooms.forEach(function (r) { roomMap[r.id] = r; });
+            var oldBeds = SJ.Dao.listByTerm(SJ.KEYS.DORM_BEDS, term)
+                .filter(function (b) { return b.status === 'in'; });
+            if (oldBeds.length) {
+                var all = getAll();
+                oldBeds.forEach(function (b) {
+                    var r = roomMap[b.roomId] || {};
+                    var s = stuMap[b.studentId] || {};
+                    all.push({
+                        id: SJ.Utils.genId('DS'),
+                        term: term,
+                        building: r.building || '',
+                        roomNo: r.roomNo || '',
+                        bedNo: parseInt(b.bedNo, 10) || 1,
+                        studentId: b.studentId,
+                        studentNo: s.studentNo || '',
+                        name: s.name || '',
+                        gender: s.gender || '',
+                        gradeName: gradeNameById(s.gradeId),
+                        className: classNameOf(s),
+                        checkInDate: b.checkInDate || SJ.Utils.today(),
+                        remark: '',
+                        createdAt: Date.now(),
+                        updatedAt: Date.now()
+                    });
+                });
+                saveAll(all);
+            }
+            // 旧房间容量一并迁入（即使该房间当前无人在住）
+            if (getRoomCfgs().length === 0 && oldRooms.length) {
+                var cfgAll = getAllRoomCfg();
+                var cfgSeen = {};
+                oldRooms.forEach(function (r) {
+                    var cap = parseInt(r.capacity, 10);
+                    if (!(cap >= 1) || !r.building || !r.roomNo) return;
+                    var k = roomKey(r.building, r.roomNo);
+                    if (cfgSeen[k]) return;
+                    cfgSeen[k] = 1;
+                    cfgAll.push({
+                        id: SJ.Utils.genId('DC'), term: term,
+                        building: r.building, roomNo: r.roomNo,
+                        capacity: cap, updatedAt: Date.now()
+                    });
+                });
+                saveAllRoomCfg(cfgAll);
+            }
+        }
+        flag[term] = 1;
+        try { localStorage.setItem(FLAG_KEY, JSON.stringify(flag)); } catch (e) {}
+    }
+
+    // ========== 页面骨架 ==========
+    var filter = { building: '', roomNo: '', keyword: '' };
+    // 分排男女开关：开启后列表强制男生一段、女生一段（不下载，仅页面重排）
+    var splitGenderView = false;
+
+    /** 房间来源：住宿名单 + 已配置容量的房间（允许配置了但还没人住的房间） */
+    function allRooms() {
+        return getStays().map(function (r) { return { building: r.building, roomNo: r.roomNo }; })
+            .concat(getRoomCfgs().map(function (r) { return { building: r.building, roomNo: r.roomNo }; }));
+    }
+
+    function buildingOptions(withAll) {
+        var seen = {}, out = [];
+        allRooms().forEach(function (r) {
+            if (r.building && !seen[r.building]) { seen[r.building] = 1; out.push(r.building); }
+        });
+        out.sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+        var html = withAll ? '<option value="">全部楼层</option>' : '';
+        out.forEach(function (b) { html += '<option value="' + esc(b) + '">' + esc(b) + '</option>'; });
+        return html;
+    }
+    function roomOptions(building, withAll) {
+        var seen = {}, out = [];
+        allRooms().forEach(function (r) {
+            if (building && r.building !== building) return;
+            var k = String(r.roomNo);
+            if (k && !seen[k]) { seen[k] = 1; out.push(k); }
+        });
+        out.sort(function (a, b) {
+            var na = parseInt(a.replace(/\D/g, ''), 10) || 0;
+            var nb = parseInt(b.replace(/\D/g, ''), 10) || 0;
+            return na !== nb ? na - nb : a.localeCompare(b, 'zh-CN', { numeric: true });
+        });
+        var html = withAll ? '<option value="">全部房间</option>' : '';
+        out.forEach(function (r) { html += '<option value="' + esc(r) + '">' + esc(r) + '</option>'; });
+        return html;
+    }
+
+    function renderSkeleton() {
+        $content.html(
+            '<div class="page-header">' +
+              '<div class="page-head-text">' +
+                '<h1 class="page-title">宿舍管理</h1>' +
+              '</div>' +
+              '<div class="dm2-head-stats" id="dm2-stats"></div>' +
+            '</div>' +
+
+            '<div id="dm2-release-tip" class="dm2-release-tip" style="display:none"></div>' +
+            '<div class="dm2-tabs">' +
+            '  <button type="button" class="btn btn-sm" data-dm2-tab="stay">住宿安排</button>' +
+            '  <button type="button" class="btn btn-sm" data-dm2-tab="weekend">周末留校</button>' +
+            '</div>' +
+            '<div id="dm2-view-stay" class="dm2-view">' +
+            '<div class="panel">' +
+            '  <div class="panel-toolbar">' +
+            '    <div class="search-box">' +
+            '      <select class="form-select form-select-sm" id="dm2-filter-building" title="按楼层筛选"></select>' +
+            '      <select class="form-select form-select-sm" id="dm2-filter-room" title="按房间筛选"></select>' +
+            '      <input type="text" class="form-control form-control-sm" id="dm2-search" placeholder="学籍号/姓名/班级/房间">' +
+            '    </div>' +
+            '    <div class="btn-group-action">' +
+            '      <button class="btn btn-primary btn-sm" id="dm2-btn-add" data-keep="1" title="安排住宿（可批量安排同一房间）">安排住宿</button>' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="dm2-btn-template" title="下载已预填住校生的导入模板（全部住校生），填好楼层/房间/床位后一键导入">下载模板</button>' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="dm2-btn-import" title="选择按本页模板填好的Excel：同一学生更新住宿信息，未安排的学生自动安排住宿">导入Excel</button>' +
+            '      <button class="btn btn-outline-success btn-sm" id="dm2-btn-export">导出Excel</button>' +
+            '      <select class="form-select form-select-sm" id="dm2-export-mode" title="导出/模板方式：综合=全部住宿记录一个工作表；分工作表=每间宿舍（房间）一个工作表">' +
+            '        <option value="all">综合</option>' +
+            '        <option value="byfloor">分工作表</option>' +
+            '      </select>' +
+            '      <div class="ds-more">' +
+            '        <button type="button" class="btn btn-sm btn-outline-secondary ds-more-btn" aria-haspopup="true" aria-expanded="false">' +
+            '          <i class="bi bi-three-dots" aria-hidden="true"></i><span>更多</span>' +
+            '        </button>' +
+            '        <div class="ds-menu">' +
+            '          <div class="ds-menu-label">其他操作</div>' +
+            '          <button type="button" class="ds-menu-item" id="dm2-btn-head" title="为每个宿舍指定舍长（教职工兼任，可一人兼多个宿舍）">设置舍长</button>' +
+            '          <button type="button" class="ds-menu-item" id="dm2-btn-free-bed" title="快速预览各房间剩余的空床位，方便安排学生入住">空床位排查</button>' +
+            '          <button type="button" class="ds-menu-item" id="dm2-btn-split-view" title="在下方列表中按性别重新排列：男生全部排在一起、女生全部排在一起；再点一次恢复默认排序">分排男女</button>' +
+            '          <div class="ds-menu-sep"></div>' +
+            '          <button type="button" class="ds-menu-item is-danger" id="dm2-btn-batch-del" title="删除选中住宿记录（不是退宿，不影响学生名册）">删除选中 <span class="dm2-bd-cnt" id="dm2-bd-cnt"></span></button>' +
+            '          <button type="button" class="ds-menu-item is-danger" id="dm2-btn-clear-all" title="清除本学期全部住宿安排（房间床位配置保留）">清除住宿</button>' +
+            '        </div>' +
+            '      </div>' +
+            '    </div>' +
+            '  </div>' +
+
+            '  <div class="table-card">' +
+            '    <table class="data-table">' +
+            '      <thead><tr>' +
+            '        <th class="col-chk"><input type="checkbox" id="dm2-check-all" title="全选/取消全选当前列表"></th>' +
+            '        <th class="col-num">序号</th>' +
+            '        <th>楼层</th>' +
+            '        <th>房间号</th>' +
+            '        <th>总床位</th>' +
+            '        <th>床位号</th>' +
+            '        <th>学籍号</th>' +
+            '        <th class="col-name">姓名</th>' +
+            '        <th>性别</th>' +
+            '        <th>年级</th>' +
+            '        <th>班级</th>' +
+            '        <th>入住日期</th>' +
+            '        <th>备注</th>' +
+            '        <th class="cell-actions">操作</th>' +
+            '      </tr></thead>' +
+            '      <tbody id="dm2-tbody"></tbody>' +
+            '    </table>' +
+            '  </div>' +
+            '</div></div>' +
+
+            // 周末留校登记（默认全部留校，records 仅登记离校人员 stay:false）
+            '<div id="dm2-view-weekend" class="dm2-view">' +
+            '<div class="panel">' +
+            '  <div class="panel-toolbar">' +
+            '    <div class="search-box">' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="ws-btn-prev" title="上一周">← 上一周</button>' +
+            '      <input type="number" min="1" class="form-control form-control-sm" id="ws-week" title="周次">' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="ws-btn-next" title="下一周">下一周 →</button>' +
+            '      <span class="text-muted small" id="ws-range"></span>' +
+            '    </div>' +
+            '    <div class="search-box">' +
+            '      <select class="form-select form-select-sm" id="ws-filter-scope" title="按年级/班级筛选"></select>' +
+            '    </div>' +
+            '    <div class="btn-group-action">' +
+            '      <input type="text" class="form-control form-control-sm" id="ws-search" placeholder="姓名/学号/班级/备注">' +
+            '      <span id="ws-sel-count">已选 0 人</span>' +
+            '      <button class="btn btn-outline-danger btn-sm" id="ws-btn-sel-left">选中离校</button>' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="ws-btn-sel-stay">选中留校</button>' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="ws-btn-all-stay">全班留校</button>' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="ws-btn-all-left">全班离校</button>' +
+            '      <button class="btn btn-primary btn-sm" id="ws-btn-save">保存登记</button>' +
+            '      <button class="btn btn-outline-success btn-sm" id="ws-btn-export">导出Excel</button>' +
+            '    </div>' +
+            '  </div>' +
+            '  <div class="dm2-summary-bar"><div class="dm2-stat-row" id="ws-stats"></div></div>' +
+            '  <div class="table-card">' +
+            '    <table class="data-table">' +
+            '      <thead><tr>' +
+            '        <th class="ws-col-chk"><input type="checkbox" id="ws-check-all" title="全选/取消全选当前筛选结果"></th>' +
+            '        <th class="ws-col-num">序号</th>' +
+            '        <th>班级</th><th>学号</th><th class="col-name">姓名</th><th>性别</th><th>住宿情况</th>' +
+            '        <th>是否留校</th><th>离校原因</th><th>备注</th>' +
+            '      </tr></thead>' +
+            '      <tbody id="ws-tbody"></tbody>' +
+            '    </table>' +
+            '  </div>' +
+            '</div></div>'
+        );
+        $('#dm2-filter-building').html(buildingOptions(true));
+        $('#dm2-filter-room').html(roomOptions(filter.building, true));
+        $('#dm2-filter-building').val(filter.building);
+        $('#dm2-filter-room').val(filter.roomNo);
+        $('#dm2-search').val(filter.keyword);
+        refreshView();
+        renderWeekend();
+        applyDm2Tab();
+    }
+
+    function getFilteredStays() {
+        var kw = $.trim(filter.keyword).toLowerCase();
+        return getStays().filter(function (r) {
+            if (filter.building && r.building !== filter.building) return false;
+            if (filter.roomNo && String(r.roomNo) !== String(filter.roomNo)) return false;
+            var info = stuInfo(r);
+            if (kw) {
+                var hay = [r.building, r.roomNo, r.bedNo, bedLabel(r.roomNo, r.bedNo || 1), info.no, info.name, info.grade, info.cls, r.remark]
+                    .map(function (x) { return String(x || '').toLowerCase(); }).join(' ');
+                if (hay.indexOf(kw) < 0) return false;
+            }
+            return true;
+        }).sort(splitGenderView ? sortStaysByGender : sortStays);
+    }
+
+    function refreshView() {
+        var all = getStays();
+        var list = getFilteredStays();
+
+        // 同步“分排男女”开关外观
+        $('#dm2-btn-split-view')
+            .toggleClass('btn-secondary', splitGenderView)
+            .toggleClass('btn-outline-secondary', !splitGenderView)
+            .text(splitGenderView ? '分排中：男生→女生' : '分排男女');
+
+        // 统计（房间 = 住宿名单 ∪ 已配置容量的房间）
+        var capMap = roomCapMap();
+        var bedHeadsMap = roomBedHeadsMap(all);
+        var buildingSet = {}, roomSet = {};
+        allRooms().forEach(function (r) {
+            if (r.building) buildingSet[r.building] = 1;
+            if (r.roomNo) roomSet[roomKey(r.building, r.roomNo)] = 1;
+        });
+        // 在住 = 已安排到房间（楼层/房间非空）的记录；只载入未安排的不算在住、仍计入待安排
+        var arrangedCnt = 0, arrangedSeen = {};
+        var inStuIds = {};
+        all.forEach(function (r) {
+            if (!r.roomNo) return;
+            if (r.studentId) inStuIds[r.studentId] = 1;
+            // 在住人数按学生去重：同一学生的重复记录不重复计数
+            var sk = r.studentId || r.id;
+            if (arrangedSeen[sk]) return;
+            arrangedSeen[sk] = 1;
+            arrangedCnt++;
+        });
+        var totalBeds = 0, emptyBeds = 0, noCapRooms = 0, coSleepCnt = 0;
+        Object.keys(roomSet).forEach(function (k) {
+            if (!capMap[k]) { noCapRooms++; return; }
+            // 空床 = 容量内 1..capacity 中未被占用的床位号数量（同床多人只占 1 床）
+            var parts = k.split('||');
+            var st = roomBedStats(parts[0], parts[1], capMap[k], all);
+            totalBeds += capMap[k];
+            emptyBeds += st.free;
+            coSleepCnt += st.coSleep;
+        });
+        var pending = 0;
+        lastPendingList = [];
+        boarders.forEach(function (s) {
+            if (!inStuIds[s.id]) { pending++; lastPendingList.push(s); }
+        });
+        var bedTip = '已设置床位总数的房间才计入；空床按床位号统计，同床多人只占 1 床' +
+            (noCapRooms ? '；另有 ' + noCapRooms + ' 间未设置床位总数' : '；全部房间均已设置');
+        $('#dm2-stats').html(
+            '<div class="dm2-stat"><span class="lbl">楼层数</span><span class="val">' + Object.keys(buildingSet).length + '</span></div>' +
+            '<div class="dm2-stat"><span class="lbl">房间数</span><span class="val v-blue">' + Object.keys(roomSet).length + '</span></div>' +
+            '<div class="dm2-stat"><span class="lbl">在住人数</span><span class="val v-green">' + arrangedCnt + '</span></div>' +
+            '<div class="dm2-stat" title="' + bedTip + '"><span class="lbl">床位总数</span><span class="val v-blue">' + totalBeds + '</span></div>' +
+            '<div class="dm2-stat" title="' + bedTip + '"><span class="lbl">空床位</span><span class="val ' + (emptyBeds ? 'v-orange' : 'v-gray') + '">' + emptyBeds + '</span></div>' +
+            '<div class="dm2-stat" title="多人共用同一床位的额外人数"><span class="lbl">同床人数</span><span class="val ' + (coSleepCnt ? 'v-orange' : 'v-gray') + '">' + coSleepCnt + '</span></div>' +
+            '<div class="dm2-stat"><span class="lbl">待安排住校生</span><span class="val v-orange">' + pending + '</span></div>'
+        );
+
+        // 名册已非住校（含名册已删除）但本学期仍在住 → 待释放床位；名册仍住校的不在此列
+        releaseCandidateIds = all.filter(function (r) { return rosterStateOfRec(r) !== 'boarder'; })
+            .map(function (r) { return String(r.id); });
+        var tip = $('#dm2-release-tip');
+        if (releaseCandidateIds.length) {
+            tip.show().html(
+                '<span>名册显示 <b>' + releaseCandidateIds.length + '</b> 人已不住校，床位尚未释放</span>' +
+                '<button type="button" class="btn btn-outline-warning btn-sm" id="dm2-btn-release">一键释放床位</button>'
+            );
+        } else {
+            tip.hide().html('');
+        }
+
+        var html = '';
+        if (!list.length) {
+            html = all.length
+                ? '<tr class="dm2-empty-row"><td colspan="14">没有符合筛选条件的住宿记录</td></tr>'
+                : '';
+        } else {
+            html = list.map(function (r, idx) {
+                var info = stuInfo(r);
+                var genderBadge = info.gender === '女'
+                    ? '<span class="dm2-badge dm2-badge-f">女</span>'
+                    : (info.gender === '男' ? '<span class="dm2-badge dm2-badge-m">男</span>' : '—');
+                var missTip = info.live ? '' : ' title="学生档案中未找到，显示的是导入时的快照信息"';
+                var rk = roomKey(r.building, r.roomNo);
+                var occHtml = '';
+                if (capMap[rk]) {
+                    var st = roomBedStats(r.building, r.roomNo, capMap[rk], all);
+                    // 第一行：在住人数 / 空床；第二行：实际占用床位、同床人数（同床只占 1 床）
+                    var line1 = '在住 ' + st.heads + '人 · ' + (st.free === 0 ? '已满' : '空 ' + st.free);
+                    var line2 = '占' + st.used + '床';
+                    if (st.coSleep) line2 += ' · 同床' + st.coSleep + '人';
+                    if (st.noBed) line2 += ' · ' + st.noBed + '人无床位号';
+                    if (st.over) line2 += ' · ' + st.over + '人超容量';
+                    occHtml = '<span class="col-occ' + (st.free === 0 ? ' col-occ-full' : '') + '">' +
+                        line1 + '<br>' + line2 + '</span>';
+                }
+                var capHtml = capMap[rk] ? '<b>' + capMap[rk] + '</b>' : '<span class="fb-cap-none">未设置</span>';
+                // 同一床位号有多名学生时，床位号改用橙色标签，便于快速识别
+                var bedCnt = (r.roomNo && bedHeadsMap[rk]) ? (bedHeadsMap[rk][parseInt(r.bedNo, 10) || 0] || 0) : 0;
+                var bedHtml = '';
+                if (r.roomNo) {
+                    var bedText = bedLabelHtml(r.roomNo, r.bedNo || 1);
+                    bedHtml = bedCnt > 1
+                        ? '<b class="bed-shared" title="同床：' + bedCnt + '人共用此床位">' + bedText + '</b>'
+                        : '<b>' + bedText + '</b>';
+                }
+                return '<tr class="' + (info.live ? '' : 'row-missing') + '"' + missTip + '>' +
+                    '<td class="col-chk"><input type="checkbox" class="dm2-row-check" data-id="' + r.id + '" title="选择该住宿记录"></td>' +
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td><b>' + esc(r.building || '') + '</b></td>' +
+                    '<td class="col-room">' + esc(r.roomNo || '') + occHtml + '</td>' +
+                    '<td class="col-cap">' + capHtml + '</td>' +
+                    '<td class="col-bed">' + bedHtml + '</td>' +
+                    '<td>' + esc(info.no || '—') + '</td>' +
+                    '<td class="col-name"><span class="student-name-cell" data-id="' + r.id + '" title="点击编辑住宿">' + esc(info.name || '—') + '</span></td>' +
+                    '<td>' + genderBadge + '</td>' +
+                    '<td>' + esc(info.grade || '—') + '</td>' +
+                    '<td>' + esc(info.cls || '—') + '</td>' +
+                    '<td>' + esc(r.checkInDate || '') + '</td>' +
+                    '<td class="col-remark" title="' + esc(r.remark || '') + '">' + esc(r.remark || '—') + '</td>' +
+                    '<td class="dm2-act-btns">' +
+                        '<button class="btn btn-outline-danger btn-sm dm2-btn-del" data-id="' + r.id + '">释放床位</button>' +
+                    '</td>' +
+                '</tr>';
+            }).join('');
+        }
+        $('#dm2-tbody').html(html);
+        SJ.Utils.emptyActionGuard(!list.length, ['#dm2-btn-export'], []);
+        SJ.Utils.emptyActionGuard(!getAll().length, [], ['#dm2-btn-clear-all']);
+    }
+
+    // ========== 顶部页签切换（记忆 URL hash） ==========
+    $(document).on('click', '[data-dm2-tab]', function () {
+        dm2Tab = $(this).attr('data-dm2-tab');
+        try { if (location.hash !== '#' + dm2Tab) location.hash = dm2Tab; } catch (e) { }
+        applyDm2Tab();
+    });
+    $(window).on('hashchange', function () {
+        var h = (location.hash || '').replace('#', '');
+        if (['stay', 'weekend'].indexOf(h) >= 0) { dm2Tab = h; applyDm2Tab(); }
+    });
+
+    // ========== 周末留校登记：事件 ==========
+    // 切周：保留筛选条件，清空选中与定位高亮
+    function wsSwitchWeek() { wsSelected = {}; wsLoadDoc(); renderWeekend(); }
+    $(document).on('click', '#ws-btn-prev', function () { wsWeek = Math.max(1, wsWeek - 1); wsSwitchWeek(); });
+    $(document).on('click', '#ws-btn-next', function () { wsWeek = wsWeek + 1; wsSwitchWeek(); });
+    $(document).on('change', '#ws-week', function () {
+        var w = parseInt($(this).val(), 10);
+        if (!(w >= 1)) { SJ.Utils.alert('周次须为不小于 1 的整数'); renderWeekend(); return; }
+        wsWeek = w; wsSwitchWeek();
+    });
+    $(document).on('click', '.ws-toggle', function () {
+        var id = $(this).data('id');
+        if (wsLeave[id]) { delete wsLeave[id]; }
+        else { wsLeave[id] = { reason: '回家', note: '' }; }
+        renderWeekend();
+    });
+    $(document).on('change', '.ws-reason', function () {
+        var id = $(this).data('id');
+        if (wsLeave[id]) wsLeave[id].reason = $(this).val() || '回家';
+    });
+    $(document).on('input', '.ws-note', function () {
+        var id = $(this).data('id');
+        if (wsLeave[id]) wsLeave[id].note = $(this).val();
+    });
+
+    // 年级/班级/关键词筛选：AND 同时满足，互不覆盖；切周保留
+    $(document).on('change', '#ws-filter-scope', function () {
+        wsFilter.scope = $(this).val() || '';
+        renderWeekend();
+    });
+    $(document).on('input', '#ws-search', function () {
+        var v = $(this).val();
+        clearTimeout(wsSelTimer);
+        wsSelTimer = setTimeout(function () { wsFilter.keyword = v; renderWeekend(); }, 200);
+    });
+
+    // 多选：行勾选 / 表头全选（仅作用于当前筛选结果，支持半选）
+    $(document).on('change', '.ws-row-check', function () {
+        var id = $(this).data('id');
+        if ($(this).is(':checked')) { wsSelected[id] = true; } else { delete wsSelected[id]; }
+        wsSyncCheckAll();
+    });
+    $(document).on('change', '#ws-check-all', function () {
+        var list = wsFilteredBoarders();
+        var on = $(this).is(':checked');
+        list.forEach(function (s) { if (on) { wsSelected[s.id] = true; } else { delete wsSelected[s.id]; } });
+        renderWeekend();
+    });
+
+    // 全班留校：清空本周离校登记（records 置空，保存后保留 doc）
+    $(document).on('click', '#ws-btn-all-stay', function () { wsLeave = {}; renderWeekend(); });
+
+    // 全班离校：全部标为离校，原因默认回家
+    $(document).on('click', '#ws-btn-all-left', function () {
+        boarders.forEach(function (s) { if (!wsLeave[s.id]) wsLeave[s.id] = { reason: '回家', note: '' }; });
+        renderWeekend();
+    });
+
+    // 选中留校：撤销这批离校标记，恢复留校（误点回退）
+    $(document).on('click', '#ws-btn-sel-stay', function () {
+        var ids = wsSelectedFilteredIds();
+        if (!ids.length) { SJ.Utils.alert('请先勾选要操作的学生'); return; }
+        ids.forEach(function (id) { delete wsLeave[id]; });
+        renderWeekend();
+    });
+
+    // 选中离校：标这批人为离校，原因默认回家，只改内存
+    $(document).on('click', '#ws-btn-sel-left', function () {
+        var ids = wsSelectedFilteredIds();
+        if (!ids.length) { SJ.Utils.alert('请先勾选要操作的学生'); return; }
+        ids.forEach(function (id) { if (!wsLeave[id]) wsLeave[id] = { reason: '回家', note: '' }; });
+        renderWeekend();
+    });
+
+    $(document).on('click', '#ws-btn-save', function () {
+        if (!boarders.length) { SJ.Utils.alert('本学期没有住校生，无需登记'); return; }
+        var records = Object.keys(wsLeave).map(function (id) {
+            return { studentId: id, stay: false, reason: wsLeave[id].reason || '回家', note: wsLeave[id].note || '' };
+        });
+        SJ.WeekendStay.save(term, wsWeek, records, currentOperator());
+        wsRegistered = true;
+        wsSelected = {};   // 保存成功后清空选中
+        SJ.Utils.alert('第 ' + wsWeek + ' 周离校 ' + records.length + ' 人', 'success');
+        renderWeekend();
+    });
+    $(document).on('click', '#ws-btn-export', function () {
+        if (!window.XLSX) { SJ.Utils.alert('导出库未加载，请刷新'); return; }
+        if (!boarders.length) { SJ.Utils.alert('本学期没有住校生，无法导出'); return; }
+        var headers = ['序号', '班级', '学号', '姓名', '性别', '留校（是/否）', '离校原因', '备注'];
+        var list = wsSortedBoarders();
+        var leftList = list.filter(function (s) { return !!wsLeave[s.id]; });
+        var stayList = list.filter(function (s) { return !wsLeave[s.id]; });
+        var ordered = stayList.concat(leftList);   // 留校在前、离校在后
+        var aoa = [
+            [ExcelExport.buildExportTitle(term, '周末留校名单（第' + wsWeek + '周）')],
+            headers,
+            ['留校 ' + stayList.length + ' 人 / 离校 ' + leftList.length + ' 人 / 住校 ' + list.length + ' 人']
+        ];
+        ordered.forEach(function (s, i) {
+            var lv = wsLeave[s.id];
+            aoa.push([
+                i + 1, classNameOf(s) || '', s.studentNo || '', s.name || '', normGender(s.gender) || '-',
+                lv ? '否' : '是', lv ? (lv.reason || '回家') : '—', lv ? (lv.note || '') : ''
+            ]);
+        });
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = ExcelExport.autoColWidths(aoa, 1, aoa.length, 6, 40);
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '周末留校名单');
+        ExcelExport.saveWorkbook(wb, ExcelExport.makeFileName(term, '周末留校名单（第' + wsWeek + '周）', '导出'));
+    });
+
+    // ========== 空床位排查：快速预览各房间剩余空床 ==========
+    /** 房间内空床位序号（容量 1..capacity 中未被占用的床位号） */
+    function freeBedNos(building, roomNo, capacity, stays) {
+        var cap = parseInt(capacity, 10) || 0;
+        var used = {};
+        (stays || getStays()).forEach(function (r) {
+            if (r.building !== building || String(r.roomNo) !== String(roomNo)) return;
+            var n = parseInt(r.bedNo, 10);
+            if (n >= 1) used[n] = 1;
+        });
+        var out = [];
+        for (var n = 1; n <= cap; n++) { if (!used[n]) out.push(n); }
+        return out;
+    }
+
+    var fbState = { rooms: [], filter: 'all', building: '' };
+    var fbStat = { free: 0, full: 0, empty: 0 };
+
+    function collectFbRooms() {
+        var all = getStays();
+        var capMap = roomCapMap();
+        var seen = {}, rooms = [];
+        allRooms().forEach(function (r) {
+            if (!r.building || !r.roomNo) return;
+            var k = roomKey(r.building, r.roomNo);
+            if (seen[k]) return;
+            seen[k] = 1;
+            var cap = capMap[k] || 0;
+            var st = roomBedStats(r.building, r.roomNo, cap, all);
+            var freeNos = cap ? freeBedNos(r.building, r.roomNo, cap, all) : [];
+            rooms.push({
+                building: r.building,
+                roomNo: String(r.roomNo),
+                cap: cap,
+                used: st.used,
+                heads: st.heads,
+                freeNos: freeNos,
+                free: freeNos.length,
+                isFull: cap ? freeNos.length === 0 : false,
+                isEmpty: st.heads === 0
+            });
+        });
+        return rooms;
+    }
+
+    function renderFbTable() {
+        var rooms = fbState.rooms.filter(function (r) {
+            if (fbState.building && r.building !== fbState.building) return false;
+            if (fbState.filter === 'free') return r.cap && r.free > 0;
+            if (fbState.filter === 'empty') return r.isEmpty;
+            if (fbState.filter === 'full') return r.isFull;
+            return true;
+        });
+        // 空床多的排前面，其次整间空的，再按楼层房间号
+        rooms.sort(function (a, b) {
+            if (b.free !== a.free) return b.free - a.free;
+            if (a.heads !== b.heads) return a.heads - b.heads;
+            var d = String(a.building).localeCompare(String(b.building), 'zh-CN');
+            if (d) return d;
+            var na = parseInt(a.roomNo.replace(/\D/g, ''), 10) || 0;
+            var nb = parseInt(b.roomNo.replace(/\D/g, ''), 10) || 0;
+            return na !== nb ? na - nb : a.roomNo.localeCompare(b.roomNo, 'zh-CN', { numeric: true });
+        });
+
+        var rows = rooms.map(function (r) {
+            var capHtml, freeHtml, bedsHtml;
+            if (!r.cap) {
+                capHtml = '<span class="fb-cap-none">未设置</span>';
+                freeHtml = '<span class="fb-cap-none">—</span>';
+                bedsHtml = '<td class="fb-none">未设置床位总数，无法统计空床</td>';
+            } else {
+                capHtml = r.cap;
+                freeHtml = r.free
+                    ? '<b class="fb-free-cell">' + r.free + '</b>'
+                    : '<span class="fb-full">0</span>';
+                bedsHtml = r.free
+                    ? '<td class="fb-beds">' + r.freeNos.map(function (n) {
+                        return '<span class="fb-bed-one">' + bedLabelHtml(r.roomNo, n) + '</span>';
+                      }).join('') + '</td>'
+                    : '<td class="fb-none fb-full">已满</td>';
+            }
+            var nextBed = r.free ? pad2(r.freeNos[0]) : '';
+            var goBtn = (r.cap && r.free)
+                ? '<button class="btn btn-outline-primary btn-sm fb-go" data-b="' + esc(r.building) + '" data-r="' + esc(r.roomNo) + '" data-bed="' + nextBed + '">安排入住</button>'
+                : '<span class="text-muted small">' + (r.cap ? '已满' : '未设置') + '</span>';
+            return '<tr class="' + (r.isEmpty ? 'fb-room-empty' : '') + '">' +
+                '<td>' + esc(r.building) + '</td>' +
+                '<td><b>' + esc(r.roomNo) + '</b>' + (r.isEmpty ? ' <span class="dm2-badge">整间空</span>' : '') + '</td>' +
+                '<td>' + capHtml + '</td>' +
+                '<td>' + r.used + '</td>' +
+                '<td>' + r.heads + '</td>' +
+                '<td>' + freeHtml + '</td>' +
+                bedsHtml +
+                '<td>' + goBtn + '</td>' +
+                '</tr>';
+        }).join('');
+
+        $('#dm2-fb-detail').html(rooms.length
+            ? '<table class="dm2-fb-table">' +
+              '<colgroup><col style="width:90px"><col style="width:86px">' +
+              '<col style="width:74px"><col style="width:70px">' +
+              '<col style="width:74px"><col style="width:70px">' +
+              '<col><col style="width:104px"></colgroup>' +
+              '<thead><tr>' +
+              '<th>楼层</th><th>房间号</th>' +
+              '<th>床位总数</th><th>已占床</th>' +
+              '<th>在住人数</th><th>空床位</th>' +
+              '<th>空床位编号</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>'
+            : '<div class="dm2-fb-empty">' + (fbState.rooms.length ? '没有符合筛选条件的房间' : '暂无房间数据，请先安排住宿或设置房间床位总数') + '</div>');
+
+        var shownFree = rooms.reduce(function (a, r) { return a + (r.cap ? r.free : 0); }, 0);
+        $('#dm2-fb-sum').html(
+            '<span>当前列表 <b>' + rooms.length + '</b> 间</span>' +
+            '<span>这些房间还可住 <b class="fb-free-cell">' + shownFree + '</b> 人</span>' +
+            '<span>全校空床 <b class="fb-free-cell">' + fbStat.free + '</b> 个</span>' +
+            '<span>整间空 <b class="v-blue">' + fbStat.empty + '</b> 间</span>' +
+            '<span>已满 <b class="v-danger">' + fbStat.full + '</b> 间</span>'
+        );
+    }
+
+    function openFreeBedModal(keepFilter) {
+        fbState.rooms = collectFbRooms();
+        if (!keepFilter) { fbState.filter = 'all'; fbState.building = ''; }
+        fbStat.free = 0; fbStat.full = 0; fbStat.empty = 0;
+        fbState.rooms.forEach(function (r) {
+            if (r.cap) fbStat.free += r.free;
+            if (r.isFull) fbStat.full++;
+            if (r.isEmpty) fbStat.empty++;
+        });
+
+        var bset = {};
+        fbState.rooms.forEach(function (r) { bset[r.building] = 1; });
+        var bHtml = '<option value="">全部楼层</option>';
+        Object.keys(bset).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); })
+            .forEach(function (b) { bHtml += '<option value="' + esc(b) + '">' + esc(b) + '</option>'; });
+        $('#dm2-fb-building').html(bHtml).val(fbState.building || '');
+        $('.fb-chip').removeClass('on').filter('[data-f="' + (fbState.filter || 'all') + '"]').addClass('on');
+
+        renderFbTable();
+        new bootstrap.Modal(document.getElementById('dm2FreeBedModal')).show();
+    }
+
+    // 筛选条
+    $(document).on('click', '.fb-chip', function () {
+        $('.fb-chip').removeClass('on');
+        $(this).addClass('on');
+        fbState.filter = $(this).data('f');
+        renderFbTable();
+    });
+    $(document).on('change', '#dm2-fb-building', function () {
+        fbState.building = $(this).val();
+        renderFbTable();
+    });
+    // 从空床位排查直接去安排（自动带出楼层/房间/下一个空床）
+    var fbReturn = false;   // 从排查窗口点“安排入住”进来，安排结束后要回到排查窗口
+    $(document).on('click', '.fb-go', function () {
+        var b = $(this).data('b'), r = String($(this).data('r')), bed = String($(this).data('bed') || '');
+        fbReturn = true;
+        var inst = bootstrap.Modal.getInstance(document.getElementById('dm2FreeBedModal'));
+        if (inst) inst.hide();
+        openModal(null);
+        setTimeout(function () {
+            $('#dm2-f-building').val(b).trigger('change');
+            $('#dm2-f-roomno').val(r);
+            autofillRoomInfo();
+            if (bed) $('#dm2-f-bedno').val(bed);
+            updateSelInfo();
+            $('#dm2-f-stuq').trigger('focus');
+        }, 340);
+    });
+    // 安排住宿窗口关闭（保存或取消）后，回到空床位排查并刷新空床数
+    $(document).on('hidden.bs.modal', '#dm2StayModal', function () {
+        if (!fbReturn) return;
+        fbReturn = false;
+        setTimeout(function () { openFreeBedModal(true); }, 60);
+    });
+
+    // ========== 筛选事件 ==========
+    $(document).on('change', '#dm2-filter-building', function () {
+        filter.building = $(this).val();
+        filter.roomNo = '';
+        $('#dm2-filter-room').html(roomOptions(filter.building, true));
+        refreshView();
+    });
+    $(document).on('change', '#dm2-filter-room', function () {
+        filter.roomNo = $(this).val();
+        refreshView();
+    });
+    $(document).on('input', '#dm2-search', function () {
+        filter.keyword = $(this).val();
+        refreshView();
+    });
+    // 分排男女：仅重排页面列表（不下载），再点一次恢复默认（按楼层房间床位）
+    $(document).on('click', '#dm2-btn-split-view', function () {
+        splitGenderView = !splitGenderView;
+        refreshView();
+    });
+
+    // ========== 安排住宿 / 编辑（批量多选） ==========
+    var FIXED_BUILDINGS = ['男生一楼', '女生二楼'];
+    var modalRec = null;            // 当前编辑的记录（安排住宿时为 null）
+    var stuSelected = {};           // 已选学生 id → true
+    var stuQuery = '';
+
+    /** 楼层 → 可安排性别（固定楼层决定男女筛选；旧楼层名不限性别） */
+    function buildingGender(b) {
+        if (String(b).indexOf('男') >= 0) return '男';
+        if (String(b).indexOf('女') >= 0) return '女';
+        return '';
+    }
+    /** 性别取值归一化（兼容 男/男生/1/M、女/女生/2/F） */
+    function normGender(g) {
+        var x = String(g == null ? '' : g).trim().toLowerCase();
+        if (x === '男' || x === '男生' || x === '1' || x === 'm' || x === 'male' || x.indexOf('男') >= 0) return '男';
+        if (x === '女' || x === '女生' || x === '2' || x === 'f' || x === 'female' || x.indexOf('女') >= 0) return '女';
+        return '';
+    }
+
+    /** 弹窗楼层下拉：固定两项；编辑到旧楼层名时临时补一项，避免选不中 */
+    function fillBuildingSelect(selected) {
+        var html = '<option value="">— 请选择楼层 —</option>' +
+            '<option value="男生一楼">男生一楼（安排男生）</option>' +
+            '<option value="女生二楼">女生二楼（安排女生）</option>';
+        if (selected && FIXED_BUILDINGS.indexOf(selected) < 0) {
+            html += '<option value="' + esc(selected) + '">' + esc(selected) + '（旧名称）</option>';
+        }
+        $('#dm2-f-building').html(html);
+    }
+
+    /** 当前楼层下、尚未安排住宿的住校生（编辑时包含本条记录的学生） */
+    function candidateStudents() {
+        var gender = buildingGender($.trim($('#dm2-f-building').val()));
+        var inStuIds = {};
+        getStays().forEach(function (r) {
+            // 只排除「已安排到房间」的学生；「载入」未安排的记录不算已安排
+            if (r.studentId && r.roomNo && (!modalRec || r.id !== modalRec.id)) inStuIds[r.studentId] = 1;
+        });
+        var list = boarders.filter(function (s) {
+            if (inStuIds[s.id]) return false;
+            if (gender && normGender(s.gender) !== gender) return false;
+            return true;
+        });
+        // 编辑旧记录时学生档案已不存在：用快照补一条
+        if (modalRec && modalRec.studentId && !stuMap[modalRec.studentId]) {
+            list.unshift({
+                id: modalRec.studentId, __missing: true,
+                studentNo: modalRec.studentNo || '', name: modalRec.name || '未知',
+                gender: modalRec.gender || '', gradeId: '', classId: null
+            });
+        }
+        list.sort(function (a, b) {
+            var ga = SJ.Utils.gradeOrderByName(gradeNameById(a.gradeId));
+            var gb = SJ.Utils.gradeOrderByName(gradeNameById(b.gradeId));
+            if (ga !== gb) return ga - gb;
+            var ca = classes.filter(function (c) { return c.id === a.classId; })[0];
+            var cb = classes.filter(function (c) { return c.id === b.classId; })[0];
+            var na = ca ? (parseInt(String(ca.name).replace(/\D/g, ''), 10) || 0) : 0;
+            var nb = cb ? (parseInt(String(cb.name).replace(/\D/g, ''), 10) || 0) : 0;
+            if (na !== nb) return na - nb;
+            return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+        });
+        return list;
+    }
+
+    function stuSubText(s) {
+        if (s.__missing) return '档案中已不存在';
+        return gradeNameById(s.gradeId) + '·' + classNameOf(s);
+    }
+    function genderBadgeHtml(s) {
+        var g = normGender(s.gender);
+        return g === '女' ? '<span class="si-g si-g-f">女</span>'
+            : (g === '男' ? '<span class="si-g si-g-m">男</span>' : '<span class="si-g"></span>');
+    }
+
+    /**
+     * 渲染住校生复选框列表（方框在最左）：
+     *  - 只列「住校 + 尚未安排住宿」的学生；已安排住宿的不显示（编辑时本条学生例外）
+     *  - 勾选后学生仍留在列表（方框打勾），可再次取消
+     */
+    function renderStuList() {
+        var building = $.trim($('#dm2-f-building').val());
+        var $empty = $('#dm2-stu-empty');
+        var $list = $('#dm2-f-student-list');
+        if (!building) {
+            $empty.text('请先在上方选择楼层').show();
+            $list.html('');
+            updateSelInfo();
+            return;
+        }
+        var cands = candidateStudents();
+        var kw = $.trim(stuQuery).toLowerCase();
+        var shown = kw ? cands.filter(function (s) {
+            var hay = [s.name, s.studentNo, gradeNameById(s.gradeId), classNameOf(s)]
+                .map(function (x) { return String(x || '').toLowerCase(); }).join(' ');
+            return hay.indexOf(kw) >= 0;
+        }) : cands;
+
+        if (!cands.length) {
+            $empty.text((buildingGender(building) ? buildingGender(building) + '生' : '本') + '楼层已没有待安排住宿的住校生（均已安排）').show();
+            $list.html('');
+        } else if (!shown.length) {
+            $empty.text('没有匹配「' + esc($.trim(stuQuery)) + '」的学生').show();
+            $list.html('');
+        } else {
+            $empty.hide();
+            $list.html(shown.map(function (s) {
+                var checked = stuSelected[s.id] ? ' checked' : '';
+                var disabled = (modalRec && s.id === modalRec.studentId) ? ' disabled' : '';
+                var lock = disabled ? ' <span class="dm2-lock">（本条正在编辑）</span>' : '';
+                return '<label class="dm2-stu-item">' +
+                    '<input type="checkbox" class="dm2-stu-chk" value="' + esc(s.id) + '"' + checked + disabled + '>' +
+                    genderBadgeHtml(s) +
+                    '<span class="si-name">' + esc(s.name || '未知') + '</span>' + lock +
+                    '<span class="si-sub">' + esc(stuSubText(s)) + '</span>' +
+                    '<span class="si-no">' + esc(s.studentNo || '') + '</span>' +
+                '</label>';
+            }).join(''));
+        }
+        updateSelInfo();
+    }
+
+    /**
+     * 从 start 起为 n 名学生排床位（不超过容量）：
+     * 第一个床位严格按起始号安排（该床已有人住 = 同床挤住，允许）；其余跳过已占用床位找空床
+     */
+    function planBeds(building, roomNo, start, n, ignoreId, capacity) {
+        var used = {};
+        getStays().forEach(function (r) {
+            if (String(r.id) === String(ignoreId)) return;
+            if (r.building === building && String(r.roomNo) === String(roomNo)) {
+                used[parseInt(r.bedNo, 10)] = true;
+            }
+        });
+        var beds = [], b = start;
+        while (beds.length < n) {
+            if (capacity && b > capacity) {
+                return { error: true, beds: beds, need: n, cap: capacity };
+            }
+            if (beds.length === 0 || !used[b]) beds.push(b);
+            b++;
+            if (b > 200) return { error: true, beds: beds, need: n, cap: capacity };
+        }
+        return { beds: beds };
+    }
+
+    /** 某床位现有住客姓名（排除 ignoreId 这条记录），用于同床提示 */
+    function bedOccupantNames(building, roomNo, bedNo, ignoreId) {
+        var names = [];
+        getStays().forEach(function (r) {
+            if (String(r.id) === String(ignoreId)) return;
+            if (r.building === building && String(r.roomNo) === String(roomNo) &&
+                parseInt(r.bedNo, 10) === parseInt(bedNo, 10)) {
+                var n = stuInfo(r).name || r.name || '';
+                if (n) names.push(n);
+            }
+        });
+        return names;
+    }
+
+    /** 更新已选计数与床位分配预览 */
+    function updateSelInfo() {
+        var ids = selectedIds();
+        $('#dm2-stu-sel-info').text('已选 ' + ids.length + ' 人');
+        var $plan = $('#dm2-bed-plan');
+        var building = $.trim($('#dm2-f-building').val());
+        var roomNo = $.trim($('#dm2-f-roomno').val());
+        var bedParsed = parseBedCell($.trim($('#dm2-f-bedno').val()));
+        var start = (!bedParsed.empty && !bedParsed.error) ? bedParsed.val : NaN;
+        var capRaw = $.trim($('#dm2-f-capacity').val());
+        var capacity = capRaw === '' ? null : parseInt(capRaw, 10);
+        var $hint = $('#dm2-bedno-hint');
+        if ($hint.length) $hint.text(roomNo ? bedLabel(roomNo, (start >= 1 ? start : 1)) : '01（下铺）');
+        if (!ids.length) { $plan.html(''); return; }
+        if (!roomNo || !(start >= 1)) {
+            $plan.html('填好房间号并在起始床位号填写两位序号（如 01）后，将为选中的 ' + ids.length + ' 人从该床位起依次分配空床');
+            return;
+        }
+        var res = planBeds(building, roomNo, start, ids.length, modalRec ? modalRec.id : null, capacity);
+        if (res.error) {
+            $plan.html('提醒：' + building + ' ' + roomNo + ' 从 ' + bedLabel(roomNo, start) + ' 床起只剩 ' +
+                res.beds.length + ' 个空床，不够安排 ' + ids.length + ' 人' +
+                (res.cap ? '（床位总数 ' + res.cap + '，可调大或更换房间）' : '（可在「房间床位总数」中设置容量）'));
+        } else {
+            var ignore = modalRec ? modalRec.id : null;
+            var labels = res.beds.map(function (bn) {
+                var occN = bedOccupantNames(building, roomNo, bn, ignore);
+                return bedLabelHtml(roomNo, bn) + (occN.length ? '（与' + occN.join('、') + '同床）' : '');
+            });
+            var range = res.beds.length > 1 ? (bedLabel(roomNo, res.beds[0]) + '～' + bedLabel(roomNo, res.beds[res.beds.length - 1])) : bedLabel(roomNo, res.beds[0]);
+            $plan.html('将安排到 ' + esc(building) + ' ' + esc(roomNo) + '，床位：' +
+                labels.join('、') + '（共 ' + ids.length + ' 人' + (capacity ? '，房间容量 ' + capacity : '') + '）');
+            $plan.attr('data-range', range);
+        }
+    }
+    /** 勾选学生 id，按面板顺序返回（编辑记录的学生排最前） */
+    function selectedIds() {
+        var order = candidateStudents().map(function (s) { return s.id; });
+        var ids = Object.keys(stuSelected).filter(function (id) { return stuSelected[id]; });
+        ids.sort(function (a, b) {
+            if (modalRec && a === modalRec.studentId) return -1;
+            if (modalRec && b === modalRec.studentId) return 1;
+            return order.indexOf(a) - order.indexOf(b);
+        });
+        return ids;
+    }
+
+    function openModal(rec) {
+        modalRec = rec || null;
+        stuSelected = {};
+        stuQuery = '';
+        fillBuildingSelect(rec ? (rec.building || '') : '');
+        $('#dm2-modal-title').text(rec ? '编辑住宿' : '安排住宿（可批量安排）');
+        $('#dm2-f-id').val(rec ? rec.id : '');
+        $('#dm2-f-building').val(rec ? (rec.building || '') : '');
+        $('#dm2-f-roomno').val(rec ? (rec.roomNo || '') : '');
+        $('#dm2-f-bedno').val(rec && rec.roomNo ? pad2(rec.bedNo || 1) : '');
+        $('#dm2-f-capacity').val(rec ? (roomCapMap()[roomKey(rec.building, rec.roomNo)] || '') : '');
+        $('#dm2-f-date').val(rec ? (rec.checkInDate || SJ.Utils.today()) : SJ.Utils.today());
+        $('#dm2-f-remark').val(rec ? (rec.remark || '') : '');
+        $('#dm2-f-stuq').val('');
+        $('#dm2-bed-plan').attr('data-range', '').html('');
+        if (rec && rec.studentId) stuSelected[rec.studentId] = true;
+        renderStuList();
+        new bootstrap.Modal(document.getElementById('dm2StayModal')).show();
+    }
+
+    // 楼层变化：重新过滤学生（保留性别仍匹配的选择）；带出容量/起始床位
+    $(document).on('change', '#dm2-f-building', function () {
+        var gender = buildingGender($(this).val());
+        if (gender) {
+            Object.keys(stuSelected).forEach(function (id) {
+                var s = stuMap[id];
+                if (s && normGender(s.gender) !== gender) delete stuSelected[id];
+            });
+        }
+        renderStuList();
+        autofillRoomInfo();
+        updateSelInfo();
+    });
+    // 房间填写后：带出已配置容量，安排住宿时自动建议起始空床
+    function autofillRoomInfo() {
+        var b = $.trim($('#dm2-f-building').val());
+        var r = $.trim($('#dm2-f-roomno').val());
+        if (!b || !r) return;
+        var cfgCap = roomCapMap()[roomKey(b, r)];
+        var $cap = $('#dm2-f-capacity');
+        if (cfgCap && !$.trim($cap.val())) $cap.val(cfgCap);
+        // 只填房间内两位序号；新安排且未手填时，自动带出该房间下一个空床序号
+        if (!modalRec && !$.trim($('#dm2-f-bedno').val())) {
+            var cap = parseInt($.trim($cap.val()), 10);
+            var n = nextFreeBed(b, r, null, cap >= 1 ? cap : null);
+            if (n > 0) $('#dm2-f-bedno').val(pad2(n));
+        }
+    }
+    $(document).on('blur change', '#dm2-f-roomno', function () { autofillRoomInfo(); updateSelInfo(); });
+    $(document).on('input change', '#dm2-f-bedno, #dm2-f-capacity', updateSelInfo);
+
+    // ===== 住校生复选框列表 =====
+    // 勾选/取消方框（点击 label 任意位置会自动勾选，这里只同步状态与预览）
+    $(document).on('change', '.dm2-stu-chk', function () {
+        var id = $(this).val();
+        if (this.checked) stuSelected[id] = true; else delete stuSelected[id];
+        updateSelInfo();
+    });
+    // 搜索过滤
+    $(document).on('input', '#dm2-f-stuq', function () {
+        stuQuery = $(this).val();
+        renderStuList();
+    });
+    // 全选当前列表中可见且可用的学生
+    $(document).on('click', '#dm2-stu-all', function () {
+        $('.dm2-stu-chk:enabled:visible').each(function () {
+            this.checked = true;
+            stuSelected[$(this).val()] = true;
+        });
+        updateSelInfo();
+    });
+    // 清空当前列表中可见的勾选（编辑锁定的本人除外）
+    $(document).on('click', '#dm2-stu-none', function () {
+        $('.dm2-stu-chk:enabled:visible').each(function () {
+            this.checked = false;
+            delete stuSelected[$(this).val()];
+        });
+        updateSelInfo();
+    });
+
+    // ========== 宿舍舍长（教职工兼任，可一人兼多个宿舍） ==========
+    function evalTeachers() {
+        return (SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, term) || []).filter(function (t) { return !t.resign; });
+    }
+    function openHeadModal() {
+        var rooms = {}, list = [];
+        function addHeadRoom(b, r) {
+            if (!b && !r) return;
+            var k = roomKey(b, r);
+            if (rooms[k]) return;
+            rooms[k] = 1;
+            list.push({ building: b, roomNo: r });
+        }
+        // 每个宿舍都要显示：容量配置中的房间 + 已有住宿记录的房间
+        getRoomCfgs().forEach(function (c) { addHeadRoom(c.building, c.roomNo); });
+        allRooms().forEach(function (r) { addHeadRoom(r.building, r.roomNo); });
+        list.sort(function (a, b) {
+            return (a.building + a.roomNo).localeCompare(b.building + b.roomNo, 'zh-CN');
+        });
+        var cfgs = getRoomCfgs();
+        var cfgMap = {};
+        cfgs.forEach(function (c) { cfgMap[roomKey(c.building, c.roomNo)] = c; });
+        var ts = evalTeachers();
+        var html = '<table class="data-table">' +
+            '<thead><tr><th>楼层</th><th>房间号</th><th>舍长（教职工）</th></tr></thead><tbody>';
+        if (!list.length) {
+            html += '<tr><td colspan="3" class="empty-tip">暂无宿舍房间，请先安排住宿或设置房间容量</td></tr>';
+        }
+        list.forEach(function (r) {
+            var cfg = cfgMap[roomKey(r.building, r.roomNo)] || {};
+            var box = '<div class="dm2-head-box" data-b="' + esc(r.building) + '" data-r="' + esc(r.roomNo) + '">';
+            if (!ts.length) box += '<span class="text-muted">教职工名册暂无数据</span>';
+            ts.forEach(function (t) {
+                var picked = !!(cfg.headTeacherIds && cfg.headTeacherIds.indexOf(t.id) >= 0);
+                box += '<label class="dm2-head-label">' +
+                    '<input type="checkbox" class="dm2-head-chk" value="' + esc(t.id) + '"' + (picked ? ' checked' : '') + '>' +
+                    esc(t.name || '') + '</label>';
+            });
+            box += '</div>';
+            html += '<tr><td>' + esc(r.building) + '</td><td>' + esc(r.roomNo) + '</td><td>' + box + '</td></tr>';
+        });
+        html += '</tbody></table>';
+        $('#dm2-head-list').html(html);
+        syncHeadExclusive();
+        new bootstrap.Modal(document.getElementById('dm2HeadModal')).show();
+    }
+    // 一位老师只能担任一个宿舍的舍长：已被占用的老师在其他宿舍禁用（历史重复的只保留第一个宿舍）
+    function syncHeadExclusive() {
+        var owners = {};
+        var $boxes = $('#dm2-head-list .dm2-head-box');
+        $boxes.each(function () {
+            var key = ($(this).attr('data-b') || '') + ' ' + ($(this).attr('data-r') || '');
+            $(this).find('.dm2-head-chk').each(function () {
+                if (!$(this).prop('checked')) return;
+                var id = $(this).val();
+                if (owners[id] && owners[id] !== key) { $(this).prop('checked', false); return; }
+                owners[id] = key;
+            });
+        });
+        $boxes.each(function () {
+            var key = ($(this).attr('data-b') || '') + ' ' + ($(this).attr('data-r') || '');
+            $(this).find('.dm2-head-chk').each(function () {
+                var id = $(this).val();
+                var busy = owners[id] && owners[id] !== key;
+                $(this).prop('disabled', !!busy);
+                var $lb = $(this).closest('label');
+                if (busy) $lb.css({ opacity: .45, cursor: 'not-allowed' }).attr('title', '已是 ' + owners[id] + ' 的舍长');
+                else $lb.css({ opacity: 1, cursor: 'pointer' }).removeAttr('title');
+            });
+        });
+    }
+    $(document).on('change', '.dm2-head-chk', syncHeadExclusive);
+    $(document).on('click', '#dm2-btn-head', openHeadModal);
+    $(document).on('click', '#dm2-head-save', function () {
+        var all = getAllRoomCfg();
+        var capMap = roomCapMap();
+        var tMap = {};
+        evalTeachers().forEach(function (t) { tMap[t.id] = t; });
+        $('#dm2-head-list .dm2-head-box').each(function () {
+            var b = $(this).attr('data-b'), r = $(this).attr('data-r');
+            var picked = [];
+            $(this).find('.dm2-head-chk:checked').each(function () { picked.push($(this).val()); });
+            picked = picked.filter(function (x) { return x && tMap[x]; });
+            var k = roomKey(b, r);
+            var cfg = all.filter(function (x) { return x.term === term && roomKey(x.building, x.roomNo) === k; })[0];
+            if (!cfg) {
+                cfg = { id: SJ.Utils.genId('DR'), term: term, building: b, roomNo: r, capacity: capMap[k] || '' };
+                all.push(cfg);
+            }
+            cfg.capacity = cfg.capacity || capMap[k] || '';
+            cfg.headTeacherIds = picked;
+            cfg.headTeacherNames = picked.map(function (id) { return tMap[id].name || ''; });
+            cfg.headTeacherId = picked[0] || '';
+            cfg.headTeacherName = picked.length ? (tMap[picked[0]].name || '') : '';
+        });
+        saveAllRoomCfg(all);
+        SJ.Utils.alert('舍长设置已保存');
+        bootstrap.Modal.getInstance(document.getElementById('dm2HeadModal')).hide();
+    });
+
+    $(document).on('click', '#dm2-btn-add', function () { openModal(null); });
+    $(document).on('click', '#dm2-btn-free-bed', openFreeBedModal);
+    // 点击学生姓名打开编辑弹窗（参考政教管理系统）
+    $(document).on('click', '.student-name-cell', function () {
+        var id = $(this).data('id');
+        var rec = getStays().filter(function (x) { return String(x.id) === String(id); })[0];
+        if (rec) openModal(rec);
+    });
+    // ========== 释放床位：仅名册已非住校者放行；写异动流水 + 记录置退宿，不物理删除、不改名册 ==========
+    var exitQueue = [];
+    function openReleaseModal(ids, preset) {
+        exitQueue = (ids || []).map(function (x) { return String(x); });
+        var recs = getAll().filter(function (r) { return exitQueue.indexOf(String(r.id)) >= 0; });
+        var names = recs.map(function (r) { var i = stuInfo(r); return i.name || r.name || '未知'; });
+        $('#dm2-exit-info').text('本次释放床位 ' + recs.length + ' 人：' +
+            names.slice(0, 10).join('、') + (names.length > 10 ? ' 等' : '') +
+            '（原床位记录保留，仅标记退宿并记入异动流水）');
+        $('#dm2-exit-date').val(SJ.Utils.today());
+        $('#dm2-exit-reason').val((preset && preset.reason) || '走读');
+        $('#dm2-exit-operator').val(currentOperator());
+        $('#dm2-exit-approver').val('');
+        $('#dm2-exit-approveDate').val('');
+        $('#dm2-exit-refund').val('');
+        $('#dm2-exit-remark').val('');
+        new bootstrap.Modal(document.getElementById('dm2ExitModal')).show();
+    }
+    $(document).on('click', '#dm2-exit-ok', function () {
+        var date = $.trim($('#dm2-exit-date').val());
+        var reason = $.trim($('#dm2-exit-reason').val());
+        var approver = $.trim($('#dm2-exit-approver').val());
+        var approveDate = $.trim($('#dm2-exit-approveDate').val());
+        var operator = $.trim($('#dm2-exit-operator').val());
+        var refundRaw = $.trim($('#dm2-exit-refund').val());
+        var remark = $.trim($('#dm2-exit-remark').val());
+        if (!date) { SJ.Utils.alert('请选择释放日期'); return; }
+        if (!reason) { SJ.Utils.alert('请选择释放原因'); return; }
+        if (!approver) { SJ.Utils.alert('释放床位必须填写审批人'); return; }
+        if (!approveDate) { SJ.Utils.alert('释放床位必须填写审批日期'); return; }
+        var refund = refundRaw === '' ? null : Math.round(parseFloat(refundRaw) * 100) / 100;
+        if (isNaN(refund)) { SJ.Utils.alert('关联退费金额格式不正确'); return; }
+        var all = getAll();
+        var acts = 0, blocked = 0;
+        exitQueue.forEach(function (id) {
+            for (var j = 0; j < all.length; j++) {
+                var r = all[j];
+                if (String(r.id) !== String(id)) continue;
+                if (r.status === '退宿' || r.checkOutDate) continue;   // 已释放不重复写流水
+                if (rosterStateOfRec(r) === 'boarder') { blocked++; continue; } // 名册仍住校：拦截，不写流水、不腾床位
+                writeDormMove({
+                    type: '退宿', studentId: r.studentId || '', studentNo: r.studentNo || '', name: r.name || '',
+                    date: date, fromRoom: bedLabelOfRec(r), toRoom: '', reason: reason, refund: refund,
+                    operator: operator, approver: approver, approveDate: approveDate, remark: remark
+                });
+                r.status = '退宿';
+                r.checkOutDate = date;
+                r.updatedAt = Date.now();
+                acts++;
+            }
+        });
+        saveAll(all);
+        pruneEmptyRoomCfgs();
+        bootstrap.Modal.getInstance(document.getElementById('dm2ExitModal')).hide();
+        var msg = '已释放床位 ' + acts + ' 人，原床位记录已保留并记入异动流水';
+        if (blocked) msg += '；另有 ' + blocked + ' 人名册仍为住校，未释放（请先到学生名册修改住宿情况）';
+        SJ.Utils.alert(msg, acts ? 'success' : '');
+        renderSkeleton();
+    });
+
+    // 行内释放床位：先校验名册，名册仍住校直接拦截
+    $(document).on('click', '.dm2-btn-del', function () {
+        var id = $(this).data('id');
+        var rec = getStays().filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!rec) return;
+        if (rosterStateOfRec(rec) === 'boarder') {
+            SJ.Utils.alert('该生名册住宿情况仍为住校，请先到学生名册修改住宿情况，再回此处释放床位');
+            return;
+        }
+        SJ.AdminGuard.requireAuth('释放床位', function () { openReleaseModal([id]); });
+    });
+
+    // 提示条「一键释放床位」：名册已非住校（含已删除）但仍在住者，原因默认「名册调整」
+    $(document).on('click', '#dm2-btn-release', function () {
+        var ids = releaseCandidateIds.slice();
+        if (!ids.length) return;
+        SJ.AdminGuard.requireAuth('一键释放床位', function () { openReleaseModal(ids, { reason: '名册调整' }); });
+    });
+
+    // ========== 列表勾选 & 批量删除（参考学生名册页面） ==========
+    function syncCheckAll() {
+        var $rows = $('.dm2-row-check');
+        var n = $rows.length, c = $rows.filter(':checked').length;
+        $('#dm2-check-all').prop('checked', n > 0 && c === n).prop('indeterminate', c > 0 && c < n);
+        $('#dm2-bd-cnt').text(c > 0 ? String(c) : '');
+    }
+    // 表头全选/取消
+    $(document).on('change', '#dm2-check-all', function () {
+        $('.dm2-row-check').prop('checked', this.checked);
+        syncCheckAll();
+    });
+    // 单行勾选 → 同步全选框（全选/半选/空）与计数
+    $(document).on('change', '.dm2-row-check', syncCheckAll);
+    // 删除住宿记录（不是退宿，不影响名册）：物理删除选中的住宿安排，不写退宿流水
+    function removeStayRecords(ids) {
+        var all = getAll();
+        var keep = all.filter(function (r) { return ids.indexOf(String(r.id)) < 0; });
+        saveAll(keep);
+        pruneEmptyRoomCfgs();
+    }
+    $(document).on('click', '#dm2-btn-batch-del', function () {
+        var ids = $('.dm2-row-check:checked').map(function () { return String($(this).data('id')); }).get();
+        if (!ids.length) { SJ.Utils.alert('请勾选要删除的住宿记录'); return; }
+        SJ.AdminGuard.requireAuth('删除住宿记录', function () {
+            SJ.Utils.confirm(
+                '删除选中住宿记录：仅删除本页住宿安排，不是退宿，不影响学生名册（住宿性质以名册为准）。确定删除 ' + ids.length + ' 条？',
+                function () { removeStayRecords(ids); renderSkeleton(); }
+            );
+        });
+    });
+
+    // 清除本学期全部住宿安排：删除住宿记录（不是退宿，不影响名册），房间床位配置保留
+    $(document).on('click', '#dm2-btn-clear-all', function () {
+        var stays = getStays();
+        if (stays.length === 0) { SJ.Utils.alert('本学期暂无在住住宿安排，无需清空'); return; }
+        SJ.AdminGuard.requireAuth('清除住宿安排', function () {
+            SJ.Utils.confirm(
+                '清除本学期全部住宿安排：仅删除住宿记录，不是退宿，不影响学生名册；房间床位配置保留。确定清除 ' + stays.length + ' 条？',
+                function () {
+                    var all = getAll();
+                    saveAll(all.filter(function (r) { return r.term !== term; }));
+                    pruneEmptyRoomCfgs();
+                    renderSkeleton();
+                }
+            );
+        });
+    });
+
+    // ========== 自动载入名册：只补入未载入的住校生，不覆盖已有住宿安排 ==========
+    function autoLoadBoarders() {
+        var inStuIds = {};
+        getStays().forEach(function (r) { if (r.studentId) inStuIds[r.studentId] = 1; });
+        var all = getAll();
+        var added = 0;
+        boarders.forEach(function (s) {
+            if (inStuIds[s.id]) return;
+            all.push({
+                id: SJ.Utils.genId('DS'), term: term,
+                building: '', roomNo: '', bedNo: null, studentId: s.id,
+                studentNo: s.studentNo || '', name: s.name || '', gender: s.gender || '',
+                gradeName: gradeNameById(s.gradeId), className: classNameOf(s),
+                checkInDate: '', remark: '',
+                createdAt: Date.now(), updatedAt: Date.now()
+            });
+            added++;
+        });
+        if (added) saveAll(all);
+    }
+
+    $(document).on('click', '#dm2-btn-save', function () {
+        var id = $('#dm2-f-id').val();
+        var building = $.trim($('#dm2-f-building').val());
+        var roomNo = $.trim($('#dm2-f-roomno').val());
+        var bedParsed = parseBedCell($('#dm2-f-bedno').val());
+        var startBed = (!bedParsed.empty && !bedParsed.error) ? bedParsed.val : NaN;
+        var capRaw = $.trim($('#dm2-f-capacity').val());
+        var capacity = capRaw === '' ? null : parseInt(capRaw, 10);
+        var date = $('#dm2-f-date').val();
+        var remark = $.trim($('#dm2-f-remark').val());
+        var ids = selectedIds();
+
+        if (!building) { SJ.Utils.alert('请选择楼层'); return; }
+        if (!roomNo) { SJ.Utils.alert('请填写房间号'); return; }
+        if (bedParsed.error) { SJ.Utils.alert('起始床位号「' + bedParsed.text + '」无法识别，请填写房间内床位序号（两位数字，如 01）'); return; }
+        if (!(startBed >= 1)) { SJ.Utils.alert('请填写起始床位号（房间内两位序号，如 01）'); return; }
+        if (capRaw !== '' && !(capacity >= 1)) { SJ.Utils.alert('房间床位总数须为大于 0 的整数（可留空）'); return; }
+        if (!ids.length) { SJ.Utils.alert('请勾选要安排住宿的学生'); return; }
+        if (!date) { SJ.Utils.alert('请选择入住日期'); return; }
+
+        // 生效容量：表单优先，否则取房间已配置
+        var effCap = capacity !== null ? capacity : roomCapMap()[roomKey(building, roomNo)];
+        var res = planBeds(building, roomNo, startBed, ids.length, id || null, effCap);
+        if (res.error) {
+            SJ.Utils.alert(building + ' ' + roomNo + ' 从 ' + bedLabel(roomNo, startBed) + ' 床起只剩 ' +
+                res.beds.length + ' 个空床，不够安排 ' + ids.length + ' 名学生' +
+                (effCap ? '（房间共 ' + effCap + ' 个床位，请调大「房间床位总数」、更换起始床位或房间）' : '（请设置「房间床位总数」或更换房间）'));
+            return;
+        }
+
+        var all = getAll();
+        var created = 0, updated = 0, names = [];
+        ids.forEach(function (sid, i) {
+            var s = stuMap[sid] || {};
+            var bedNo = res.beds[i];
+            var occN = bedOccupantNames(building, roomNo, bedNo, id || null);
+            names.push((s.name || (modalRec && sid === modalRec.studentId ? modalRec.name : '学生')) +
+                '(' + bedLabel(roomNo, bedNo) + '床' + (occN.length ? '，与' + occN.join('、') + '同床' : '') + ')');
+            var oldSnap = null;   // 变更前床位快照（用于判定 入住 / 调房）
+            if (id && modalRec && sid === modalRec.studentId) {
+                for (var j = 0; j < all.length; j++) {
+                    if (String(all[j].id) === String(id)) {
+                        oldSnap = { building: all[j].building, roomNo: all[j].roomNo, bedNo: all[j].bedNo };
+                        all[j] = $.extend({}, all[j], {
+                            building: building, roomNo: roomNo, bedNo: bedNo,
+                            studentNo: s.studentNo || all[j].studentNo || '',
+                            name: s.name || all[j].name || '',
+                            gender: s.gender || all[j].gender || '',
+                            gradeName: gradeNameById(s.gradeId) || all[j].gradeName || '',
+                            className: classNameOf(s) || all[j].className || '',
+                            checkInDate: date, remark: remark, updatedAt: Date.now()
+                        });
+                        updated++;
+                        break;
+                    }
+                }
+            } else {
+                // 「载入」过的学生已有未安排的记录：就地补上楼层/房间/床位，避免重复行
+                var loaded = null;
+                for (var j = 0; j < all.length; j++) {
+                    if (String(all[j].studentId) === String(sid) && all[j].term === term && !all[j].roomNo) { loaded = all[j]; break; }
+                }
+                if (loaded) {
+                    oldSnap = { building: loaded.building, roomNo: loaded.roomNo, bedNo: loaded.bedNo };
+                    $.extend(loaded, {
+                        building: building, roomNo: roomNo, bedNo: bedNo,
+                        studentNo: s.studentNo || loaded.studentNo || '',
+                        name: s.name || loaded.name || '',
+                        gender: s.gender || loaded.gender || '',
+                        gradeName: gradeNameById(s.gradeId) || loaded.gradeName || '',
+                        className: classNameOf(s) || loaded.className || '',
+                        checkInDate: date, remark: remark, updatedAt: Date.now()
+                    });
+                    updated++;
+                } else {
+                    all.push({
+                        id: SJ.Utils.genId('DS'), term: term,
+                        building: building, roomNo: roomNo, bedNo: bedNo, studentId: sid,
+                        studentNo: s.studentNo || '', name: s.name || '', gender: s.gender || '',
+                        gradeName: gradeNameById(s.gradeId), className: classNameOf(s),
+                        checkInDate: date, remark: remark,
+                        createdAt: Date.now(), updatedAt: Date.now()
+                    });
+                    created++;
+                }
+            }
+            // ===== 写住宿异动流水：新安排=入住；已有在住记录且床位变化=调房 =====
+            var newLabel = (building + ' ' + roomNo + ' ' + bedLabel(roomNo, bedNo)).trim();
+            var moveName = s.name || (modalRec && sid === modalRec.studentId ? modalRec.name : '') || '';
+            var moveNo = s.studentNo || '';
+            var oldLabel = oldSnap && oldSnap.roomNo
+                ? (String(oldSnap.building || '') + ' ' + String(oldSnap.roomNo) + ' ' + bedLabel(oldSnap.roomNo, oldSnap.bedNo || 1)).trim()
+                : '';
+            var moved = oldSnap && oldSnap.roomNo && (
+                oldSnap.building !== building || String(oldSnap.roomNo) !== String(roomNo) ||
+                parseInt(oldSnap.bedNo, 10) !== bedNo);
+            if (!oldSnap || !oldSnap.roomNo) {
+                writeDormMove({ type: '入住', studentId: sid, studentNo: moveNo, name: moveName,
+                    date: date, fromRoom: '', toRoom: newLabel, reason: '', refund: null,
+                    operator: currentOperator(), approver: '', approveDate: '', remark: remark });
+            } else if (moved) {
+                writeDormMove({ type: '调房', studentId: sid, studentNo: moveNo, name: moveName,
+                    date: date, fromRoom: oldLabel, toRoom: newLabel, reason: '', refund: null,
+                    operator: currentOperator(), approver: '', approveDate: '', remark: remark });
+            }
+        });
+        saveAll(all);
+        if (capacity !== null) upsertRoomCapacity(building, roomNo, capacity);
+        pruneEmptyRoomCfgs();
+        bootstrap.Modal.getInstance(document.getElementById('dm2StayModal')).hide();
+        var bedLabels = res.beds.map(function (n) { return bedLabel(roomNo, n); });
+        var range = bedLabels.length > 1 ? (bedLabels[0] + '～' + bedLabels[bedLabels.length - 1]) : bedLabels[0];
+        SJ.Utils.alert(
+            '已安排 ' + ids.length + ' 人到 ' + building + ' ' + roomNo + '（床位 ' + range + '）\n' +
+            names.join('、') +
+            (created && updated ? '\n（调整 ' + updated + ' 人，安排 ' + created + ' 人）' : ''), 'success');
+        renderSkeleton();
+    });
+
+    // ========== Excel 表头 / 行构建 ==========
+    var EXPORT_HEADERS = ['序号', '楼层', '房间号', '总床位', '床位号', '学籍号', '姓名', '性别', '年级', '班级', '入住日期', '备注', '舍长'];
+
+    // 房间 → 舍长姓名（多选，顿号分隔）
+    function roomHeadNameMap() {
+        var map = {};
+        getRoomCfgs().forEach(function (c) {
+            var names = (c.headTeacherNames && c.headTeacherNames.length)
+                ? c.headTeacherNames
+                : (c.headTeacherName ? [c.headTeacherName] : []);
+            map[roomKey(c.building, c.roomNo)] = names.join('、');
+        });
+        return map;
+    }
+
+    function stayRow(r, idx, capMap, headMap) {
+        var info = stuInfo(r);
+        var cap = capMap[roomKey(r.building, r.roomNo)];
+        return [idx + 1, r.building || '', r.roomNo || '', cap || '', r.roomNo ? bedLabel(r.roomNo, r.bedNo || 1) : '',
+            info.no || '', info.name || '', info.gender || '',
+            info.grade || '', info.cls || '', r.checkInDate || '', r.remark || '',
+            (headMap || {})[roomKey(r.building, r.roomNo)] || ''];
+    }
+
+    function buildSheet(aoa, sheetName, opt) {
+        opt = opt || {};
+        var COLS = EXPORT_HEADERS.length;
+        var merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }];
+        if (opt.sumRow != null) merges.push({ s: { r: opt.sumRow, c: 0 }, e: { r: opt.sumRow, c: 5 } });
+        if (opt.hasFooter) {
+            var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '';
+            var foot = ExcelExport.appendFooterRows(aoa, COLS, schoolName, { sigColB: 4, sigColBEnd: 6 });
+            merges = merges.concat(foot.merges);
+        }
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = ExcelExport.autoColWidths(aoa, 1, opt.hasFooter ? aoa.length - 4 : aoa.length);
+        ws['!merges'] = merges;
+        ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, {
+            sumRow: opt.sumRow != null ? opt.sumRow : -1,
+            sumLabelEnd: 5,
+            hasFooter: !!opt.hasFooter,
+            sigColB: 4, sigColBEnd: 6
+        });
+        return ws;
+    }
+
+    // ========== 导出 ==========
+    $(document).on('click', '#dm2-btn-export', function () {
+        if (!window.XLSX) { SJ.Utils.alert('导出库未加载，请刷新'); return; }
+        var list = getFilteredStays();
+        if (!list.length) { SJ.Utils.alert('当前没有可导出的住宿记录'); return; }
+        var mode = $('#dm2-export-mode').val() || 'all';
+        var COLS = EXPORT_HEADERS.length;
+        var exportCapMap = roomCapMap();
+        var exportHeadMap = roomHeadNameMap();
+        var wb = XLSX.utils.book_new();
+        function appendGroup(sub, label) {
+            var title = ExcelExport.buildExportTitle(term, '宿舍住宿名单' + (label ? '（' + label + '）' : ''));
+            var aoa = [[title], EXPORT_HEADERS.slice()];
+            sub.forEach(function (r, i) { aoa.push(stayRow(r, i, exportCapMap, exportHeadMap)); });
+            var sumRow = new Array(COLS).fill('');
+            sumRow[2] = '合计（' + sub.length + ' 人在住）';
+            aoa.push(sumRow);
+            var ws = buildSheet(aoa, '宿舍住宿名单', { hasFooter: true, sumRow: aoa.length - 1 });
+            var sheetName = String(label || '宿舍住宿名单').replace(/[:\\\/\?\*\[\]]/g, '_').substring(0, 31) || '宿舍住宿名单';
+            XLSX.utils.book_append_sheet(wb, ws, sheetName);
+        }
+        var label = mode === 'byfloor' ? '分工作表' : '综合';
+        if (mode === 'byfloor') {
+            var groups = {}, keys = [];
+            list.forEach(function (r) {
+                var key = (r.building || '未安排楼层') + ' ' + (r.roomNo || '未安排房间');
+                if (!groups[key]) { groups[key] = []; keys.push(key); }
+                groups[key].push(r);
+            });
+            keys.forEach(function (key) { appendGroup(groups[key], key); });
+        } else {
+            appendGroup(list, '');
+        }
+        ExcelExport.saveWorkbook(wb, ExcelExport.makeFileName(term, '宿舍住宿名单（' + label + '）', '导出'));
+    });
+
+    // ========== 下载模板（预填住校生：已安排的带出信息，未安排的留空床位） ==========
+    // 遵循页面「分排男女」开关：开启时模板内男生一段、女生一段，并预填对应楼层
+    function downloadTemplate() {
+        if (!window.XLSX) { SJ.Utils.alert('导出库未加载，请刷新'); return; }
+        if (!boarders.length) { SJ.Utils.alert('本学期没有住校生，无法生成模板'); return; }
+
+        var stayByStu = {};
+        getStays().forEach(function (r) { if (r.studentId) stayByStu[r.studentId] = r; });
+
+        function cmpGrade(a, b) {
+            var ga = SJ.Utils.gradeOrderByName(gradeNameById(a.gradeId));
+            var gb = SJ.Utils.gradeOrderByName(gradeNameById(b.gradeId));
+            if (ga !== gb) return ga - gb;
+            var ca = classes.filter(function (c) { return c.id === a.classId; })[0];
+            var cb = classes.filter(function (c) { return c.id === b.classId; })[0];
+            var na = ca ? (parseInt(String(ca.name).replace(/\D/g, ''), 10) || 0) : 0;
+            var nb = cb ? (parseInt(String(cb.name).replace(/\D/g, ''), 10) || 0) : 0;
+            if (na !== nb) return na - nb;
+            return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+        }
+
+        var orderedBoarders = boarders.slice().sort(function (a, b) {
+            var aa = stayByStu[a.id] ? 0 : 1, bb = stayByStu[b.id] ? 0 : 1;
+            if (splitGenderView) {
+                // 分排男女：性别归组（男→女）→ 组内已安排在前 → 年级班级姓名
+                var ga = normGender(a.gender) === '男' ? 0 : (normGender(a.gender) === '女' ? 1 : 2);
+                var gb = normGender(b.gender) === '男' ? 0 : (normGender(b.gender) === '女' ? 1 : 2);
+                if (ga !== gb) return ga - gb;
+                if (aa !== bb) return aa - bb;
+            } else {
+                // 默认：已安排在前 → 年级班级姓名
+                if (aa !== bb) return aa - bb;
+            }
+            return cmpGrade(a, b);
+        });
+
+        var mode = $('#dm2-export-mode').val() || 'all';
+        var modeLabel = mode === 'byfloor' ? '分工作表' : '综合';
+        var scopeText = splitGenderView ? '（分排男女）' : '';
+        var tplCapMap = roomCapMap();
+        var tplHeadMap = roomHeadNameMap();
+        function tplRow(s, idx) {
+            var r = stayByStu[s.id];
+            if (r) {
+                return [idx, r.building || '', r.roomNo || '', tplCapMap[roomKey(r.building, r.roomNo)] || '',
+                    r.roomNo ? bedLabel(r.roomNo, r.bedNo || 1) : '',
+                    s.studentNo || '', s.name || '', s.gender || '',
+                    gradeNameById(s.gradeId), classNameOf(s), r.checkInDate || '', r.remark || '',
+                    tplHeadMap[roomKey(r.building, r.roomNo)] || ''];
+            }
+            var g = normGender(s.gender);
+            var preBuilding = splitGenderView ? (g === '男' ? '男生一楼' : (g === '女' ? '女生二楼' : '')) : '';
+            return [idx, preBuilding, '', '', '',
+                s.studentNo || '', s.name || '', s.gender || '',
+                gradeNameById(s.gradeId), classNameOf(s), '', '', ''];
+        }
+        var groups = {}, keys = [];
+        orderedBoarders.forEach(function (s) {
+            var g = normGender(s.gender);
+            var r = stayByStu[s.id];
+            var key;
+            if (r) {
+                key = (r.building || '未安排楼层') + ' ' + (r.roomNo || '未安排房间');
+            } else {
+                var pre = splitGenderView ? (g === '男' ? '男生一楼' : (g === '女' ? '女生二楼' : '')) : '';
+                key = (pre || '未安排楼层') + ' 未安排房间';
+            }
+            if (!groups[key]) { groups[key] = []; keys.push(key); }
+            groups[key].push(s);
+        });
+        var wb = XLSX.utils.book_new();
+        function appendGroup(students, key, grouped) {
+            var title = ExcelExport.buildExportTitle(term, '宿舍住宿名单' + (grouped ? '（' + key + '）' : scopeText));
+            var aoa = [[title], EXPORT_HEADERS.slice()];
+            students.forEach(function (s, i) { aoa.push(tplRow(s, i + 1)); });
+            var ws = buildSheet(aoa, '宿舍住宿导入模板', { hasFooter: false });
+            var sheetName = String(key).replace(/[:\\\/\?\*\[\]]/g, '_').substring(0, 31) || '住宿导入模板';
+            XLSX.utils.book_append_sheet(wb, ws, sheetName);
+        }
+        if (mode === 'byfloor') {
+            keys.forEach(function (key) { appendGroup(groups[key], key, true); });
+        } else {
+            appendGroup(orderedBoarders, '住宿导入模板', false);
+        }
+        ExcelExport.saveWorkbook(wb, ExcelExport.makeFileName(term, '宿舍住宿名单（' + modeLabel + '）' + scopeText, '模板'));
+
+        SJ.Utils.alert('模板已下载', 'info');
+    }
+    $(document).on('click', '#dm2-btn-template', downloadTemplate);
+
+    // ========== 导入 ==========
+    var importPlan = null;
+
+    /** 数字（床位）容错 */
+    function parseBedNo(v) {
+        if (v === null || v === undefined || v === '') return { empty: true };
+        if (typeof v === 'number') {
+            if (v >= 1 && Math.floor(v) === v) return { val: v };
+            return { error: true, text: String(v) };
+        }
+        var t = String(v).trim();
+        if (!t) return { empty: true };
+        if (!/^\d+$/.test(t)) return { error: true, text: t };
+        var n = parseInt(t, 10);
+        return n >= 1 ? { val: n } : { error: true, text: t };
+    }
+    /** 日期容错：Excel序列号 / 2025.3.1 / 2025年3月1日 → yyyy-mm-dd */
+    function normDate(v) {
+        if (v === null || v === undefined || v === '') return { val: '' };
+        if (v instanceof Date && !isNaN(v.getTime())) {
+            return { val: v.getFullYear() + '-' + ('0' + (v.getMonth() + 1)).slice(-2) + '-' + ('0' + v.getDate()).slice(-2) };
+        }
+        if (typeof v === 'number') {
+            var d = new Date(Math.round((v - 25569) * 86400 * 1000));
+            if (!isNaN(d.getTime())) {
+                return { val: d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2) };
+            }
+            return { error: true, text: String(v) };
+        }
+        var t = String(v).trim();
+        var m = t.match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?$/);
+        if (m) return { val: m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) };
+        if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { val: t };
+        return { error: true, text: t };
+    }
+    function cellText(v) {
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'number') return String(Math.floor(v) === v ? Math.floor(v) : v);
+        return String(v).trim();
+    }
+    var CN_NUM = { '一': '1', '二': '2', '三': '3', '四': '4', '五': '5', '六': '6', '七': '7', '八': '8', '九': '9', '十': '10' };
+    function cnToNum(s) { return String(s || '').replace(/[一二三四五六七八九十]/g, function (c) { return CN_NUM[c]; }); }
+    function normCls(v) {
+        return cnToNum(v).replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '').replace(/班$/, '');
+    }
+    function normGrade(v) {
+        return cnToNum(v).replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '');
+    }
+
+    /** 按学籍号 → 姓名+年级班级 → 全校唯一姓名 三级匹配 */
+    // 身份一致性校验（与宿舍管理系统一致）：姓名/性别/年级/班级与名册逐项比对，返回差异列表
+    function identityDiffs(row, s) {
+        var diffs = [];
+        var nm = cellText(row.name);
+        if (nm && nm !== s.name) diffs.push('姓名（名册：' + s.name + '，导入：' + nm + '）');
+        var gd = cellText(row.gender);
+        if (gd && s.gender && gd !== s.gender) diffs.push('性别（名册：' + s.gender + '，导入：' + gd + '）');
+        // 年级/班级合并成「年级+班级」整体对比，直接给出两侧的年级班级
+        var gr = normGrade(row.gradeName), cl = normCls(row.className);
+        var gradeDiff = false, classDiff = false;
+        if (gr) {
+            var gn = normGrade(gradeNameById(s.gradeId));
+            if (gn && gr !== gn && gr.indexOf(gn) < 0 && gn.indexOf(gr) < 0) gradeDiff = true;
+        }
+        if (cl) {
+            var cn = normCls(classNameOf(s));
+            if (cn && cl !== cn && cl.indexOf(cn) < 0 && cn.indexOf(cl) < 0) classDiff = true;
+        }
+        if (gradeDiff || classDiff) {
+            diffs.push('（名册：' + gradeNameById(s.gradeId) + classNameOf(s) + '）、（导入：' + cellText(row.gradeName) + cellText(row.className) + '）');
+        }
+        return diffs;
+    }
+    function checked(row, s) {
+        var d = identityDiffs(row, s);
+        return d.length ? { mismatch: d, stu: s } : s;
+    }
+    function matchStudent(row, label, warnArr) {
+        var no = cellText(row.studentNo);
+        var noMiss = false;
+        if (no) {
+            if (stuByNo[no]) return checked(row, stuByNo[no]);
+            noMiss = true;   // 学籍号在名册中不存在：降级按姓名匹配
+        }
+        var name = cellText(row.name);
+        if (!name) return noMiss ? { badNo: true } : null;
+        var cands = students.filter(function (s) { return s.name === name; });
+        if (!cands.length) return noMiss ? { badNo: true } : null;
+        var clsRaw = normCls(row.className);
+        var gradeRaw = normGrade(row.gradeName);
+        var matched = cands.filter(function (s) {
+            if (clsRaw) {
+                var cn = normCls(classNameOf(s));
+                if (cn !== clsRaw && clsRaw.indexOf(cn) < 0 && cn.indexOf(clsRaw) < 0) return false;
+            }
+            if (gradeRaw) {
+                var gn = normGrade(gradeNameById(s.gradeId));
+                if (gn !== gradeRaw && gradeRaw.indexOf(gn) < 0 && gn.indexOf(gradeRaw) < 0) return false;
+            }
+            return true;
+        });
+        if (matched.length === 1) {
+            if (noMiss) warnArr.push(label + ' 学籍号 "' + no + '" 名册中不存在，已按姓名匹配到 ' + matched[0].name + '（' + gradeNameById(matched[0].gradeId) + '·' + classNameOf(matched[0]) + '），请核对');
+            else if (!no) warnArr.push(label + ' 未填学籍号，已按「姓名+班级」匹配到 ' + matched[0].name + '（' + gradeNameById(matched[0].gradeId) + '·' + classNameOf(matched[0]) + '），请核对');
+            return checked(row, matched[0]);
+        }
+        if (!clsRaw && !gradeRaw && cands.length === 1) {
+            warnArr.push(noMiss
+                ? label + ' 学籍号 "' + no + '" 名册中不存在，全校仅有一名「' + name + '」，已按姓名匹配，请核对'
+                : label + ' 未填学籍号，全校仅有一名「' + name + '」，已按姓名匹配，请核对');
+            return checked(row, cands[0]);
+        }
+        return { ambiguous: true, count: cands.length };
+    }
+
+    function buildImportPlan(rows) {
+        // 深拷贝当前数据，以其为底做合并
+        var all = getAll();
+        var work = all.filter(function (x) { return x.term === term; });
+        var otherTerms = all.filter(function (x) { return x.term !== term; });
+
+        var byStu = {};
+        work.forEach(function (r) { if (r.studentId) byStu[r.studentId] = r; });
+        var occ = {};
+        work.forEach(function (r) { occ[occKey(r.building, r.roomNo, r.bedNo)] = r; });
+
+        var plan = {
+            rowCnt: rows.length, addCnt: 0, updateCnt: 0, autoBedCnt: 0, capCnt: 0,
+            blankCnt: 0, blanks: [], warns: [], errors: [], detail: [], newAll: null, newRoomCfg: null
+        };
+        var fileStu = {}, fileBed = {}, capTouched = {};
+
+        // 预检①：收集文件中每个房间的「房间床位数」（同房多行取最后一个非空值）
+        var fileCap = {};
+        rows.forEach(function (row, i) {
+            var label = '第 ' + (row.__rowNum || (i + 1)) + ' 行';
+            var b0 = cellText(row.building), r0 = cellText(row.roomNo);
+            if (!b0 || !r0) return;
+            var cp = parseBedNo(row.capacity);
+            if (cp.error) { plan.errors.push(label + '「总床位」"' + cp.text + '" 无法识别（应为正整数，或留空表示不修改）'); return; }
+            if (cp.empty) return;
+            var k0 = roomKey(b0, r0);
+            if (fileCap[k0] && fileCap[k0] !== cp.val) {
+                plan.warns.push(label + ' ' + b0 + ' ' + r0 + ' 房间的「总床位」前后不一致（' +
+                    fileCap[k0] + ' 与 ' + cp.val + '），按最后填写的 ' + cp.val + ' 处理');
+            }
+            fileCap[k0] = cp.val;
+        });
+        var existCap = roomCapMap();
+
+        rows.forEach(function (row, i) {
+            var label = '第 ' + (row.__rowNum || (i + 1)) + ' 行';
+            var name = cellText(row.name);
+            var building = cellText(row.building);
+            var roomNo = cellText(row.roomNo);
+            if (building.indexOf('合计') >= 0 || building.indexOf('小计') >= 0 ||
+                name.indexOf('合计') >= 0 || name.indexOf('小计') >= 0) return;
+            // 楼层/房间留空：整行不处理（记录行号与姓名，摘要中点名）
+            if (!building && !roomNo) {
+                plan.blankCnt++;
+                plan.blanks.push('第 ' + (row.__rowNum || (i + 1)) + ' 行' + (name ? '「' + name + '」' : '（空行）'));
+                return;
+            }
+            if (!building || !roomNo) {
+                plan.errors.push(label + '「楼层、房间号」必须同时填写（' + (name || '未填姓名') + '）');
+                return;
+            }
+
+            // 学生匹配
+            var matched = matchStudent(row, label, plan.warns);
+            if (!matched) {
+                plan.errors.push(label + ' 未找到学生「' + name + '」，请在模板中填写正确的学籍号');
+                return;
+            }
+            if (matched.badNo) {
+                plan.errors.push(label + ' 未找到学生「' + (name || '未填姓名') + '」（学籍号 ' + cellText(row.studentNo) + '），请核对姓名或学籍号');
+                return;
+            }
+            if (matched.ambiguous) {
+                plan.errors.push(label + ' 姓名「' + name + '」在全校有 ' + matched.count + ' 人，请填写学籍号后重新导入');
+                return;
+            }
+            if (matched.mismatch) {
+                plan.errors.push(label + '「' + (name || cellText(row.studentNo) || '') + '」身份信息与名册不一致：' + matched.mismatch.join('、') + '，请以名册为准修正');
+                return;
+            }
+            var s = matched;
+            // 判重依据（供重复提示明确指出是哪一维度匹配上的）
+            var matchHow = cellText(row.studentNo) ? '学籍号'
+                : ((cellText(row.className) || cellText(row.gradeName)) ? '姓名+班级/年级' : '姓名');
+            if (fileStu[s.id]) {
+                var dup = fileStu[s.id];
+                plan.errors.push(label + '「' + (name || s.name || '') + '」与第 ' + dup.row + ' 行「' + dup.name + '」' +
+                    (matchHow === '学籍号' ? '学籍号相同（' + (dup.no || s.studentNo || '') + '）' : '为同一人') +
+                    '，请删除重复行');
+                return;
+            }
+
+            // 床位（填两位序号 01，或完整编号 1-01 均可）
+            var bp = parseBedCell(row.bedNo);
+            if (bp.error) { plan.errors.push(label + '「' + name + '」床位号 "' + bp.text + '" 无法识别（应填两位序号如 01，或完整编号如 ' + bedLabel(roomNo, 1) + '，留空则自动分配）'); return; }
+            var bedNo = bp.empty ? null : bp.val;
+
+            // 该房间生效容量：文件优先，否则取系统已配置
+            var rk = roomKey(building, roomNo);
+            var effCap = fileCap[rk] || existCap[rk] || null;
+            if (bedNo !== null && effCap && bedNo > effCap) {
+                plan.errors.push(label + '「' + name + '」' + building + ' ' + roomNo + ' 房间只有 ' + effCap +
+                    ' 个床位，床位号 ' + bedLabel(roomNo, bedNo) + ' 超出范围');
+                return;
+            }
+
+            // 日期
+            var dateRaw = cellText(row.checkInDate);
+            var checkInDate = '';
+            if (dateRaw) {
+                var dr = normDate(row.checkInDate);
+                if (dr.error) { plan.warns.push(label + '「' + name + '」入住日期 "' + dr.text + '" 无法识别，' + (byStu[s.id] ? '保留原日期' : '已按今天处理')); }
+                else checkInDate = dr.val;
+            }
+
+            var remark = cellText(row.remark);
+            var rec = byStu[s.id] || null;
+            var oldRoomKey = rec ? occKey(rec.building, rec.roomNo, rec.bedNo) : null;
+
+            // 床位占用校验（文件内 + 系统内，更新时先让出自己的旧床）
+            if (bedNo === null) {
+                var usedBed = {};
+                Object.keys(occ).forEach(function (k) {
+                    var parts = k.split('||');
+                    if (parts[0] === building && parts[1] === roomNo) usedBed[parseInt(parts[2], 10)] = true;
+                });
+                Object.keys(fileBed).forEach(function (k) {
+                    var parts = k.split('||');
+                    if (parts[0] === building && parts[1] === roomNo) usedBed[parseInt(parts[2], 10)] = true;
+                });
+                if (oldRoomKey && occ[oldRoomKey] === rec) delete occ[oldRoomKey];
+                var n = 1;
+                while (usedBed[n]) n++;
+                if (effCap && n > effCap) {
+                    plan.errors.push(label + '「' + name + '」' + building + ' ' + roomNo +
+                        ' 房间已住满（共 ' + effCap + ' 个床位），无法自动分配，请先调大「房间床位数」或更换房间');
+                    if (rec) occ[oldRoomKey] = rec;
+                    return;
+                }
+                bedNo = n;
+                plan.autoBedCnt++;
+                plan.warns.push(label + '「' + name + '」床位号留空，已自动分配 ' + building + ' ' + roomNo + ' 的 ' + bedLabel(roomNo, bedNo) + ' 床');
+            } else {
+                if (oldRoomKey && occ[oldRoomKey] === rec) delete occ[oldRoomKey];
+                var bk = occKey(building, roomNo, bedNo);
+                // 床位已有人住：允许同床（挤床），只提示不报错
+                var prevRec = occ[bk] || null;
+                var prevName = prevRec ? (prevRec.name || '') : (fileBed[bk] || '');
+                if (prevName) {
+                    plan.warns.push(label + '「' + name + '」安排到 ' + building + ' ' + roomNo + ' 的 ' +
+                        bedLabel(roomNo, bedNo) + ' 床，与「' + prevName + '」同床');
+                }
+            }
+
+            if (!checkInDate) checkInDate = (rec && rec.checkInDate) || SJ.Utils.today();
+
+            // 落库
+            var changes = [];
+            if (rec) {
+                if (rec.building !== building) changes.push('楼层 ' + (rec.building || '空') + '→' + building);
+                if (String(rec.roomNo) !== String(roomNo)) changes.push('房间 ' + (rec.roomNo || '空') + '→' + roomNo);
+                if (parseInt(rec.bedNo, 10) !== bedNo || String(rec.roomNo) !== String(roomNo) || rec.building !== building)
+                    changes.push('床位 ' + bedLabel(rec.roomNo, rec.bedNo || 1) + '→' + bedLabel(roomNo, bedNo));
+                if ((rec.checkInDate || '') !== checkInDate && dateRaw) changes.push('入住日期→' + checkInDate);
+                if (remark && (rec.remark || '') !== remark) changes.push('备注→' + remark);
+                rec.building = building; rec.roomNo = roomNo; rec.bedNo = bedNo;
+                rec.checkInDate = checkInDate;
+                if (remark) rec.remark = remark;
+                rec.studentNo = s.studentNo || rec.studentNo || '';
+                rec.name = s.name || rec.name || '';
+                rec.gender = s.gender || rec.gender || '';
+                rec.gradeName = gradeNameById(s.gradeId) || rec.gradeName || '';
+                rec.className = classNameOf(s) || rec.className || '';
+                rec.updatedAt = Date.now();
+                if (changes.length) {
+                    plan.updateCnt++;
+                    plan.detail.push({ type: '更新', name: s.name, sub: gradeNameById(s.gradeId) + '·' + classNameOf(s), desc: changes.join('；') });
+                }
+            } else {
+                rec = {
+                    id: SJ.Utils.genId('DS'), term: term,
+                    building: building, roomNo: roomNo, bedNo: bedNo, studentId: s.id,
+                    studentNo: s.studentNo || '', name: s.name || '', gender: s.gender || '',
+                    gradeName: gradeNameById(s.gradeId), className: classNameOf(s),
+                    checkInDate: checkInDate, remark: remark,
+                    createdAt: Date.now(), updatedAt: Date.now()
+                };
+                work.push(rec);
+                byStu[s.id] = rec;
+                plan.addCnt++;
+                plan.detail.push({
+                    type: '安排', name: s.name, sub: gradeNameById(s.gradeId) + '·' + classNameOf(s),
+                    desc: building + ' ' + roomNo + ' ' + bedLabel(roomNo, bedNo) + '床 · 入住 ' + checkInDate
+                });
+            }
+            var newBk = occKey(building, roomNo, bedNo);
+            occ[newBk] = rec;
+            fileBed[newBk] = rec.name || true;
+            fileStu[s.id] = { row: (row.__rowNum || (i + 1)), how: matchHow, name: name || (s.name || ''), no: cellText(row.studentNo) || (s.studentNo || '') };
+            if (fileCap[rk]) capTouched[rk] = fileCap[rk];
+        });
+
+        // 容量落库：只对本次文件中成功处理过学生的房间写入；同时校验缩容
+        var cfgAll = getAllRoomCfg();
+        var cfgCur = cfgAll.filter(function (x) { return x.term === term; });
+        var cfgOther = cfgAll.filter(function (x) { return x.term !== term; });
+        var finalOcc = roomBedOccMap(work);
+        Object.keys(capTouched).forEach(function (k) {
+            var parts = k.split('||');
+            var capVal = capTouched[k];
+            if ((finalOcc[k] || 0) > capVal) {
+                plan.warns.push(parts[0] + ' ' + parts[1] + ' 房间床位总数填为 ' + capVal +
+                    '，但导入后已占用 ' + finalOcc[k] + ' 个床位，已按填写值保存，请核对');
+            }
+            var found = null;
+            cfgCur.forEach(function (r) { if (roomKey(r.building, r.roomNo) === k) found = r; });
+            if (found) {
+                if (parseInt(found.capacity, 10) !== capVal) { found.capacity = capVal; found.updatedAt = Date.now(); plan.capCnt++; }
+            } else {
+                cfgCur.push({
+                    id: SJ.Utils.genId('DC'), term: term,
+                    building: parts[0], roomNo: parts[1], capacity: capVal, updatedAt: Date.now()
+                });
+                plan.capCnt++;
+            }
+        });
+
+        plan.newAll = otherTerms.concat(work);
+        plan.newRoomCfg = cfgOther.concat(cfgCur);
+        showImportPreview(plan);
+    }
+
+    function showImportPreview(plan) {
+        // 严重问题（无法匹配学生/班级、必填为空、格式错误等）：红色区块列出问题并禁用「确认导入」
+        var errs = plan.errors || [];
+        if (plan.addCnt + plan.updateCnt + plan.capCnt === 0 && errs.length === 0) {
+            var msg = '没有可导入的住宿安排';
+            if (plan.blankCnt) msg += '（未给 ' + plan.blanks.slice(0, 10).join('、') + (plan.blanks.length > 10 ? ' 等' : '') + ' 安排床位）';
+            SJ.Utils.alert(msg, 'info');
+            return;
+        }
+        importPlan = plan;
+        $('#dm2-imp-summary').html('共解析 <b>' + plan.rowCnt + '</b> 行：' +
+            '<b class="v-green">安排住宿 ' + plan.addCnt + '</b> 人，' +
+            '<b class="v-info">调整住宿 ' + plan.updateCnt + '</b> 人' +
+            (plan.capCnt ? '，<b class="v-warn">设置房间床位 ' + plan.capCnt + '</b> 间' : '') +
+            (plan.autoBedCnt ? '，其中 <b>' + plan.autoBedCnt + '</b> 个床位为自动分配' : '') +
+            (plan.blankCnt ? '，<b class="v-danger">未给 ' + esc(plan.blanks.slice(0, 10).join('、')) + (plan.blanks.length > 10 ? ' 等' : '') + ' 安排床位</b>' : ''));
+        $('#dm2-imp-err').html(errs.length
+            ? '<div class="dm2-alert-err"><b>文件有 ' + errs.length + ' 处问题，已禁止导入，请以名册为准修正后重新导入：</b><br>' +
+              esc(errs.slice(0, 30).join('\n')).replace(/\n/g, '<br>') +
+              (errs.length > 30 ? '<br>… 共 ' + errs.length + ' 处问题' : '') + '</div>'
+            : '');
+        $('#dm2-imp-ok').prop('disabled', errs.length > 0)
+            .css({ opacity: errs.length ? 0.5 : 1, cursor: errs.length ? 'not-allowed' : 'pointer' })
+            .attr('title', errs.length ? '文件有错误，请先修正后重新导入' : '');
+        $('#dm2-imp-warn').html(plan.warns.length
+            ? '<div class="dm2-alert-warn">' +
+              plan.warns.map(function (w) { return esc(w); }).join('<br>') + '</div>'
+            : '');
+        var html = '<table class="data-table">' +
+            '<thead><tr>' +
+            '<th class="col-num">序号</th>' +
+            '<th>类型</th>' +
+            '<th>姓名</th>' +
+            '<th>年级班级</th>' +
+            '<th>安排内容</th>' +
+            '</tr></thead><tbody>';
+        plan.detail.forEach(function (d, i) {
+            html += '<tr>' +
+                '<td class="col-num">' + (i + 1) + '</td>' +
+                '<td class="text-center fw-bold ' + (d.type === '安排' ? 'v-green' : 'v-info') + '">' + d.type + '</td>' +
+                '<td>' + esc(d.name) + '</td>' +
+                '<td>' + esc(d.sub || '—') + '</td>' +
+                '<td class="text-muted">' + esc(d.desc) + '</td>' +
+            '</tr>';
+        });
+        html += '</tbody></table>';
+        $('#dm2-imp-detail').html(html);
+        new bootstrap.Modal(document.getElementById('dm2ImportModal')).show();
+    }
+
+    var IMPORT_HEADER_MAP = {
+        '楼层': 'building', '宿舍楼': 'building', '楼层名称': 'building', '宿舍楼层': 'building',
+        '楼栋': 'building', '楼栋名称': 'building', '宿舍楼栋': 'building',
+        '房间号': 'roomNo', '房间': 'roomNo', '寝室号': 'roomNo', '宿舍号': 'roomNo', '寝室': 'roomNo',
+        '床位号': 'bedNo', '床位': 'bedNo', '床号': 'bedNo', '床位号': 'bedNo',
+        '房间床位数': 'capacity', '床位数': 'capacity', '房间容量': 'capacity',
+        '宿舍床位数': 'capacity', '总床位': 'capacity', '总床位数': 'capacity', '本房间床位数': 'capacity',
+        '学籍号': 'studentNo', '学号': 'studentNo',
+        '姓名': 'name', '学生姓名': 'name',
+        '性别': 'gender',
+        '年级': 'gradeName', '所属年级': 'gradeName',
+        '班级': 'className', '所属班级': 'className',
+        '入住日期': 'checkInDate', '入住时间': 'checkInDate', '入住日': 'checkInDate',
+        '备注': 'remark'
+    };
+    Object.keys(IMPORT_HEADER_MAP).forEach(function (k) {
+        var norm = k.replace(/\s|\u3000|（|）|\(|\)|：|:/g, '');
+        if (!IMPORT_HEADER_MAP[norm]) IMPORT_HEADER_MAP[norm] = IMPORT_HEADER_MAP[k];
+    });
+
+    $(document).on('click', '#dm2-btn-import', function () {
+        $('#dm2ImportFile').val('').click();
+    });
+    $('#dm2ImportFile').on('change', function (e) {
+        var file = e.target.files[0];
+        if (!file) return;
+        ExcelExport.importExcel(file, function (err, rows) {
+            if (err) { SJ.Utils.alert('导入失败：' + err, 'error'); return; }
+            if (!rows || rows.length === 0) {
+                SJ.Utils.alert('未解析到有效数据，请使用系统模板', 'warning');
+                return;
+            }
+            buildImportPlan(rows);
+        }, IMPORT_HEADER_MAP);
+    });
+    $(document).on('click', '#dm2-imp-ok', function () {
+        if (!importPlan) return;
+        if (importPlan.errors && importPlan.errors.length) return;  // 兜底：存在严重问题时不写库
+        var p = importPlan;
+        importPlan = null;
+        saveAll(p.newAll);
+        if (p.newRoomCfg) saveAllRoomCfg(p.newRoomCfg);
+        pruneEmptyRoomCfgs();
+        var modal = bootstrap.Modal.getInstance(document.getElementById('dm2ImportModal'));
+        if (modal) modal.hide();
+        filter.building = ''; filter.roomNo = ''; filter.keyword = '';
+        renderSkeleton();
+        var msg = '安排住宿 ' + p.addCnt + ' 人，调整 ' + p.updateCnt + ' 人' +
+            (p.capCnt ? '，设置床位 ' + p.capCnt + ' 间' : '');
+        // 导入后复查：仍有住校生未安排床位时直接点名（renderSkeleton 已刷新 lastPendingList）
+        if (lastPendingList.length) {
+            var names = lastPendingList.map(function (s) {
+                return s.name + '（' + gradeNameById(s.gradeId) + '·' + classNameOf(s) + '）';
+            });
+            msg += '\n\n仍有 ' + lastPendingList.length + ' 名住校生未安排床位：\n' +
+                (names.length <= 20 ? names.join('、') : names.slice(0, 20).join('、') + ' 等 ' + names.length + ' 人');
+        }
+        SJ.Utils.alert(msg, lastPendingList.length ? 'warning' : 'success');
+    });
+
+    // ========== 初始化 ==========
+    migrateOldData();
+    pruneEmptyRoomCfgs();   // 清理已无人在住的历史房间配置，使统计与住宿名单保持一致
+    autoLoadBoarders();
+    wsWeek = SJ.WeekendStay.weekOfDate(term, SJ.Utils.today());   // 周末留校：默认定位到本周
+    wsLoadDoc();
+    renderSkeleton();
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

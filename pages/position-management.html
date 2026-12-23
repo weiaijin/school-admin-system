@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * position-management.html  模块：职务管理
+ * 功能：职务新增、编辑、删除、列表查询（字符串数组存储）
+ * 结构：深色工作台 · 页面头（1 个主操作）+ 工具条（搜索）+ 表格卡片
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>职务管理 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 新增 / 编辑职务 -->
+<div class="modal fade" id="positionModal" tabindex="-1">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="position-modal-title">新增职务</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="pos-index" value="-1">
+        <div class="mb-3">
+          <label class="form-label" for="pos-name">职务名称<span class="form-required">*</span></label>
+          <input type="text" class="form-control" id="pos-name" required placeholder="如：学生会会长">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="pos-type">职务类型<span class="form-required">*</span></label>
+          <select class="form-select" id="pos-type">
+            <option value="teacher">教职工</option>
+            <option value="student">学生</option>
+            <option value="all">通用</option>
+          </select>
+        </div>
+        <div class="mb-0">
+          <label class="form-label" for="pos-group">所属分组<span class="form-required">*</span></label>
+          <select class="form-select" id="pos-group"></select>
+          <div class="form-text">决定在列表和职务下拉里的位置：校级领导置顶</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="btn-position-save">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('position', { title: '职务管理', breadcrumb: '系统首页 / 职务管理' });
+    $content.addClass('is-fill');   // 表格类页面：整页不滚，表格卡片内部滚动
+
+    var state = { keyword: '', group: '' };
+
+    // 分组下拉选项（列表筛选 + 新增/编辑共用）
+    var GROUP_OPTS = (SJ.Utils.positionGroups ? SJ.Utils.positionGroups() : []).map(function (g) {
+        return '<option value="' + g.key + '">' + g.label + '</option>';
+    }).join('');
+
+    $content.html(
+        '<div class="page-header">' +
+          '<div class="page-head-text">' +
+            '<h1 class="page-title">职务管理</h1>' +
+            '<p class="page-desc" id="position-count-info">共 0 条</p>' +
+          '</div>' +
+          '<div class="ds-head-actions">' +
+            '<button class="btn btn-primary" id="btn-add-position"><i class="bi bi-plus-lg"></i> 新增职务</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="panel">' +
+          '<div class="panel-toolbar">' +
+            '<div class="search-box">' +
+              '<input type="text" class="form-control" id="searchInput" placeholder="按职务名称搜索">' +
+              '<button class="btn btn-secondary" id="btn-search">搜索</button>' +
+              '<button class="btn btn-ghost" id="btn-reset">重置</button>' +
+            '</div>' +
+            '<select class="form-select form-select-sm" id="filter-group" style="width:auto;" title="按分组筛选"></select>' +
+            '<div class="btn-group-action"></div>' +
+          '</div>' +
+          '<div class="table-card">' +
+            '<table class="table data-table align-middle">' +
+              '<thead><tr>' +
+                '<th class="col-num">序号</th>' +
+                '<th class="col-name">职务名称</th>' +
+                '<th>分组</th>' +
+                '<th>类型</th>' +
+                '<th class="cell-actions">操作</th>' +
+              '</tr></thead>' +
+              '<tbody id="dataBody"></tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>'
+    );
+
+    // 分组筛选下拉
+    $('#filter-group').html('<option value="">全部分组</option>' + GROUP_OPTS);
+    $('#pos-group').html(GROUP_OPTS);
+
+    function renderTable() {
+        var all = SJ.Dao.list(SJ.KEYS.POSITIONS) || [];
+        var kw = $.trim(state.keyword).toLowerCase();
+        var filtered = kw ? all.filter(function (p) { return (p.name || '').toLowerCase().indexOf(kw) > -1; }) : all.slice();
+        if (state.group) {
+            filtered = filtered.filter(function (p) { return SJ.Utils.positionGroupKey(p) === state.group; });
+        }
+        // 列表顺序：分组（校级领导→…→学生干部）→ 字典内原顺序，保证领导置顶
+        filtered.sort(function (a, b) {
+            var ra = SJ.Utils.positionGroupRank(a), rb = SJ.Utils.positionGroupRank(b);
+            if (ra !== rb) return ra - rb;
+            return all.indexOf(a) - all.indexOf(b);
+        });
+
+        var typeBadge = { teacher: '<span class="badge badge-info">教职工</span>', student: '<span class="badge badge-ok">学生</span>', all: '<span class="badge badge-muted">通用</span>' };
+        var rows = '';
+        if (filtered.length === 0) {
+            rows = '<tr><td colspan="5" class="empty-tip">暂无职务，请点击右上角新增</td></tr>';
+        } else {
+            filtered.forEach(function (p, idx) {
+                var realIndex = all.indexOf(p);
+                rows += '<tr>' +
+                    '<td class="col-num">' + (idx + 1) + '</td>' +
+                    '<td class="col-name"><strong>' + SJ.Utils.escape(p.name) + '</strong></td>' +
+                    '<td><span class="badge badge-muted">' + SJ.Utils.escape(SJ.Utils.positionGroupLabel(p)) + '</span></td>' +
+                    '<td>' + (typeBadge[p.type] || '<span class="badge badge-muted">通用</span>') + '</td>' +
+                    '<td class="cell-actions">' +
+                        '<button class="btn btn-secondary btn-sm btn-edit-position" data-index="' + realIndex + '">编辑</button>' +
+                        ' <button class="btn btn-outline-danger btn-sm btn-del-position" data-index="' + realIndex + '">删除</button>' +
+                    '</td>' +
+                '</tr>';
+            });
+        }
+        $('#dataBody').html(rows);
+        updateCountInfo();
+        if (typeof window.UI !== 'undefined' && window.UI.normalizeRows) window.UI.normalizeRows(document);
+    }
+
+    function updateCountInfo() {
+        var total = $('#dataBody tr').length;
+        if ($('#dataBody .empty-tip').length) total = 0;
+        $('#position-count-info').text('共 ' + total + ' 条');
+    }
+
+    // 搜索
+    $('#btn-search').on('click', function () { state.keyword = $('#searchInput').val(); renderTable(); });
+    $('#btn-reset').on('click', function () { $('#searchInput').val(''); state.keyword = ''; state.group = ''; $('#filter-group').val(''); renderTable(); });
+    $('#searchInput').on('input', function () { state.keyword = $(this).val(); renderTable(); });
+    $('#filter-group').on('change', function () { state.group = $(this).val() || ''; renderTable(); });
+
+    // 新增
+    $('#btn-add-position').on('click', function () {
+        $('#pos-index').val('-1');
+        $('#pos-name').val('');
+        $('#pos-type').val('teacher');
+        $('#pos-group').val('leader');
+        $('#position-modal-title').text('新增职务');
+        new bootstrap.Modal('#positionModal').show();
+    });
+
+    // 编辑
+    $('#dataBody').on('click', '.btn-edit-position', function () {
+        var idx = parseInt($(this).data('index'), 10);
+        var list = SJ.Dao.list(SJ.KEYS.POSITIONS) || [];
+        if (idx < 0 || idx >= list.length) return;
+        $('#pos-index').val(idx);
+        $('#pos-name').val(list[idx].name);
+        $('#pos-type').val(list[idx].type || 'teacher');
+        $('#pos-group').val(SJ.Utils.positionGroupKey(list[idx]));
+        $('#position-modal-title').text('编辑职务');
+        new bootstrap.Modal('#positionModal').show();
+    });
+
+    // 删除
+    $('#dataBody').on('click', '.btn-del-position', function () {
+        var idx = parseInt($(this).data('index'), 10);
+        SJ.AdminGuard.requireAuth('删除职务', function () {
+            SJ.Utils.confirm('确定删除该职务吗？（历史档案不受影响）', function(){
+                var list = SJ.Dao.list(SJ.KEYS.POSITIONS) || [];
+                list.splice(idx, 1);
+                SJ.Dao.save(SJ.KEYS.POSITIONS, list);
+                SJ.Utils.alert('删除成功');
+                renderTable();
+            });
+        });
+    });
+
+    // 保存
+    $('#btn-position-save').on('click', function () {
+        var idx = parseInt($('#pos-index').val(), 10);
+        var name = $.trim($('#pos-name').val());
+        if (!name) { SJ.Utils.alert('请填写职务名称'); return; }
+        var type = $('#pos-type').val() || 'teacher';
+        var group = $('#pos-group').val() || SJ.Utils.positionGroupKey({ name: name, type: type });
+        var list = SJ.Dao.list(SJ.KEYS.POSITIONS) || [];
+        var existIdx = list.findIndex(function (p) { return p && p.name === name; });
+        if (existIdx >= 0 && existIdx !== idx) {
+            SJ.Utils.alert('该职务已存在'); return;
+        }
+        if (idx < 0) {
+            list.push({ name: name, type: type, group: group });
+            SJ.Dao.save(SJ.KEYS.POSITIONS, list);
+            SJ.Utils.alert('新增成功');
+            bootstrap.Modal.getInstance(document.getElementById('positionModal')).hide();
+            renderTable();
+        } else {
+            SJ.AdminGuard.requireAuth('编辑职务', function () {
+                list[idx] = { name: name, type: type, group: group };
+                SJ.Dao.save(SJ.KEYS.POSITIONS, list);
+                SJ.Utils.alert('修改成功');
+                bootstrap.Modal.getInstance(document.getElementById('positionModal')).hide();
+                renderTable();
+            });
+        }
+    });
+
+    renderTable();
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

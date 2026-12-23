@@ -1,0 +1,2468 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * week-duty.html  政教处 · 值周安排
+ * ===================================================================
+ * 版式：以「值周信息表」查看模式为主体（A3纸面预览，按 Word 版式等比还原），
+ *       点「✏️ 微调」展开手动编辑（点选名册/编排巡查时间），自动保存。
+ *
+ * 功能：
+ *  1. 自动同步周次：开学日（8/26或2/26）之后第一个周一为第1周起点，
+ *     每周按周一~周日对齐，共20周，默认定位本周（与官方校历一致）
+ *  2. 自动映射教师名册：本学期任课教师（不含不带课的学校领导、离职及
+ *     后勤人员），点选生成值周老师名单
+ *  3. 值周安排：点「⚡ 生成全学期」按设置自动生成第1~20周值周师生，并依据课程编排
+ *     数据（sj_schedule_timetable）排好全部巡查时段：只排该时段没课的老师/学生
+ *     （两人一组时一人有课、由另一人单独执行；只有全组都有课时才在顶部提示）
+ *     需要时点「✏️ 微调」展开手动修改（时段/教师/学生/区域/备注），改动自动保存
+ *  4. 导出 Word：docx.js 生成 A3 公文，文件头图片（wenjiantou.png）
+ *     在系统预览与导出的 Word 中同步显示
+ *
+ * 数据模型（按学期+周次隔离）：localStorage「sj_week_duty_v1」
+ *   [{ id, term, week, teachers:[姓名...], students:'学生会名单',
+ *      slots:[{day,period,teacher,student,area,note}], updatedAt }]
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>值周安排 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        /* ===== 工作区令牌化（封面/纸面公文样式见下方 .wd-paper* 段） ===== */
+        .wd-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--ds-bg-elev-1);border:1px solid var(--ds-line);border-radius:var(--ds-r-3);padding:10px 14px;margin-bottom:14px}
+        .wd-tb-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .wd-tb-right{margin-left:auto}
+        .wd-week-nav{display:flex;align-items:center;gap:2px;background:var(--ds-bg-elev-2);border:1px solid var(--ds-line);border-radius:999px;padding:2px 6px 2px 2px}
+        .wd-nav-btn{width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;border:none;border-radius:50%;background:transparent;color:var(--ds-text-2);font-size:19px;line-height:1;cursor:pointer}
+        .wd-nav-btn:hover:not(:disabled){background:var(--ds-bg-hover);color:var(--ds-accent)}
+        .wd-nav-btn:disabled{opacity:.35;cursor:default}
+        .wd-thisweek-btn{flex:none;height:24px;padding:0 10px;border:1px solid var(--ds-line-2);border-radius:999px;background:var(--ds-bg-elev-2);color:var(--ds-accent);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+        .wd-thisweek-btn:hover:not(:disabled){background:var(--ds-bg-hover)}
+        .wd-thisweek-btn:disabled{opacity:.35;cursor:default}
+        .wd-week-nav .wd-week-sel{width:auto;min-width:88px;border:none;background:transparent;padding-left:4px;padding-right:24px;font-size:13px;font-weight:600;color:var(--ds-accent);cursor:pointer}
+        .wd-week-range{font-size:12px;color:var(--ds-text-3);white-space:nowrap;padding:0 6px 0 2px;margin-left:-2px}
+        .wd-week-range:empty{display:none}
+        .wd-cur-badge{background:color-mix(in srgb,var(--ds-ok) 14%,transparent);color:var(--ds-ok);border:1px solid var(--ds-line-2);border-radius:999px;padding:1px 9px;font-size:11px;font-weight:700;white-space:nowrap}
+        .wd-save-tip{font-size:12px;color:var(--ds-ok);opacity:0;transition:opacity .3s}
+        .wd-save-tip.show{opacity:1}
+        .wd-ms{position:relative}
+        .wd-ms-trigger{display:flex;align-items:center;justify-content:space-between;min-height:36px;padding:6px 12px;border:1px solid var(--ds-line-2);border-radius:var(--ds-r-2);background:var(--ds-bg-elev-1);cursor:pointer;font-size:13px}
+        .wd-ms-trigger.open{border-color:var(--ds-accent)}
+        .wd-ms-trigger .label{color:var(--ds-text);flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .wd-ms-trigger .label.empty{color:var(--ds-text-3)}
+        .wd-ms-trigger .arrow{color:var(--ds-text-3);transition:transform .15s}
+        .wd-ms-trigger.open .arrow{transform:rotate(180deg)}
+        .wd-ms-panel{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--ds-bg-elev-2);border:1px solid var(--ds-line);border-radius:var(--ds-r-3);box-shadow:0 6px 20px rgba(0,0,0,.3);z-index:200;display:none;padding:10px}
+        .wd-ms-panel.show{display:block}
+        .wd-ms-head{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ds-text-2);margin-bottom:8px}
+        .wd-ms-head a{color:var(--ds-info);cursor:pointer;text-decoration:none}
+        .wd-ms-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-height:260px;overflow-y:auto}
+        .wd-ms-item{display:flex;align-items:center;justify-content:center;padding:6px 8px;border:1px solid var(--ds-line);border-radius:var(--ds-r-2);background:var(--ds-bg-elev-1);cursor:pointer;font-size:13px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .wd-ms-item:hover{border-color:var(--ds-accent);background:var(--ds-bg-hover)}
+        .wd-set-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+        .wd-set-teacher{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;padding:5px 12px}
+        .wd-set-teacher:not(:nth-child(6n)){border-right:1px solid var(--ds-line)}
+        .wd-set-no{display:inline-block;min-width:16px;margin-right:4px;text-align:right;font-style:normal;font-size:11px;color:var(--ds-text-3)}
+        .wd-set-tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+        .wd-set-list{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+        .wd-ms-item.on,.wd-ms-item.on:hover{background:var(--ds-bg-elev-3);color:var(--ds-text-3);border-color:var(--ds-line);cursor:not-allowed}
+        .wd-ms-empty{grid-column:1/-1;text-align:center;color:var(--ds-text-3);font-size:13px;padding:12px 0}
+        .wd-tip{background:color-mix(in srgb,var(--ds-warn) 12%,transparent);border-left:4px solid var(--ds-warn);color:var(--ds-warn);padding:8px 14px;border-radius:var(--ds-r-2);font-size:13px;margin-bottom:14px}
+        .wd-tip-ok{background:color-mix(in srgb,var(--ds-ok) 12%,transparent);border-left-color:var(--ds-ok);color:var(--ds-ok)}
+        .wd-tip-warn{background:color-mix(in srgb,var(--ds-warn) 12%,transparent);border-left-color:var(--ds-warn);color:var(--ds-warn)}
+        .wd-card{background:var(--ds-bg-elev-1);border:1px solid var(--ds-line);border-radius:var(--ds-r-3);padding:12px 16px}
+        .wd-card-teachers{flex:1 1 0;min-width:0}.wd-card-students{flex:1 1 0;min-width:0}
+        .wd-ms,.wd-ms-trigger{width:100%;box-sizing:border-box}
+        .wd-card-title{font-size:13px;font-weight:700;color:var(--ds-accent);margin-bottom:8px}
+        .wd-card-title .cnt{color:var(--ds-accent)}
+        .wd-teacher-box{max-height:132px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+        .wd-chip{border:1px solid var(--ds-line-2);background:var(--ds-bg-elev-2);color:var(--ds-text-2);border-radius:var(--ds-r-2);padding:5px 0;font-size:13px;cursor:pointer;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .wd-chip:hover{border-color:var(--ds-accent);color:var(--ds-accent)}
+        .wd-chip.on{background:var(--ds-accent);border-color:var(--ds-accent);color:var(--ds-text-inv);font-weight:600}
+        .wd-slots{padding:12px 16px}
+        .wd-slots-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+        .wd-edit-grid{display:flex;gap:14px;margin-bottom:14px}
+        .wd-edit-table{width:100%;border-collapse:collapse;font-size:13px}
+        .wd-edit-table th,.wd-edit-table td{border:1px solid var(--ds-line);padding:4px 6px;text-align:center}
+        .wd-edit-table thead th{background:var(--ds-bg-elev-2);color:var(--ds-text);font-weight:600}
+        .wd-edit-table .form-select,.wd-edit-table .form-control{font-size:13px;padding:3px 22px 3px 6px}
+        .wd-edit-table tbody tr:hover{background:var(--ds-bg-hover)}
+        .wd-del-row{color:var(--ds-danger);border:none;background:none;font-size:15px;cursor:pointer}
+        .wd-edit-empty{text-align:center;color:var(--ds-text-3);padding:20px 0}
+        .wd-conflict{color:var(--ds-danger);font-size:11px;margin-top:2px;font-weight:600;line-height:1.3}
+        .wd-stat-table{font-size:13px;margin:0}
+        .wd-stat-table thead th{position:sticky;top:0;z-index:1;background:var(--ds-bg-elev-2);color:var(--ds-text-2);font-weight:700;white-space:nowrap;border-bottom:1px solid var(--ds-line)}
+        .wd-stat-table td,.wd-stat-table th{vertical-align:middle;padding:6px 10px}
+        .wd-scroll-box{max-height:430px;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-2)}
+        .wd-set-scroll{max-height:230px;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-2);padding:8px 10px}
+        .wd-sec-title{font-weight:700;color:var(--ds-accent)}
+        .wd-hint{font-size:12px;color:var(--ds-text-3)}
+        .wd-check-label{font-size:13px}
+        .wd-check-name{font-size:12px;cursor:pointer;margin:0;white-space:nowrap}
+        .wd-edit-actions{display:flex;gap:8px;flex-wrap:wrap}
+        .wd-set-label{width:70px;white-space:nowrap}
+        .wd-set-inputs{width:300px}
+        .wd-num-input{width:70px}
+        .wd-hint-indent{font-size:12px;margin-top:2px;padding-left:78px}
+        .wd-duty-period{font-weight:600;color:var(--ds-text-2);font-size:12px}
+        .v-ok{color:var(--ds-ok)}.v-accent{color:var(--ds-accent)}
+        .wd-paper {
+            max-width: 1122px; margin: 0 auto; background: #fff;
+            border: 1px solid #dfe5ee; border-radius: 6px;
+            box-shadow: 0 2px 14px rgba(31, 61, 110, .10);
+            padding: 60px 57px 60px;
+            box-sizing: border-box;
+        }
+        .wd-paper-head { text-align: center; margin: 0 0 16px; }
+        .wd-paper-head img { width: 673px; max-width: 100%; height: auto; }
+        .wd-paper-title {
+            text-align: center; font-size: 29px; font-weight: 700;
+            color: #1a1a1a; letter-spacing: 2px; margin-bottom: 11px;
+            font-family: "SimHei", "黑体", sans-serif;
+        }
+        .wd-paper-sub {
+            text-align: center; font-size: 24px; color: #333; margin-bottom: 8px;
+            font-family: "FangSong", "仿宋", serif;
+        }
+        .wd-doc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 20px; color: #222; }
+        .wd-doc-table th, .wd-doc-table td {
+            border: 1px solid #444; padding: 3px 5px; text-align: center;
+            line-height: 1.3; word-break: break-word;
+        }
+        .wd-doc-table th {
+            background: #f2f4f8; font-weight: 700; font-size: 21px;
+            font-family: "SimHei", "黑体", sans-serif;
+        }
+        .wd-doc-table .lab {
+            width: 13.8%; background: #f2f4f8; font-weight: 700;
+            font-family: "SimHei", "黑体", sans-serif;
+        }
+        .wd-doc-table .txt { text-align: left; }
+        .wd-info-table { font-size: 21px; }
+        .wd-paper-section {
+            text-align: left; font-size: 21px; font-weight: 700; margin: 11px 0 7px;
+            font-family: "SimHei", "黑体", sans-serif; letter-spacing: 1px; padding-left: 37px;
+        }
+        .wd-paper-foot {
+            position: relative; text-align: right; padding-right: 4em; font-size: 21px; color: #333;
+            margin-top: 37px; line-height: 37px; font-family: "FangSong", "仿宋", serif;
+        }
+        .wd-paper-sign { display: inline-block; position: relative; text-align: center; }
+        .wd-paper-seal {
+            position: absolute; width: 120px; height: 120px; left: 50%; top: 50%;
+            transform: translate(-50%, -50%); opacity: .5; pointer-events: none;
+        }
+        .wd-paper-req { font-size: 20px; line-height: 32px; color: #222; font-family: "SimSun", "宋体", serif; }
+        .wd-paper-req p { margin: 0; text-indent: 2em; text-align: justify; }
+        .wd-paper-empty {
+            text-align: center; color: #999; font-size: 18px; padding: 60px 0 20px;
+        }
+        .wd-paper-empty .big { font-size: 40px; display: block; margin-bottom: 10px; }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+<!-- 学校文件头图片（wenjiantou.png base64 内嵌，页面预览与导出 Word 共用） -->
+<script src="../assets/js/letterhead.js"></script>
+<!-- docx.js（系统内直接生成并下载 Word 文档） -->
+<script src="../assets/lib/jszip.min.js"></script>
+<script src="../assets/lib/docx.index.umd.js"></script>
+<script src="../assets/js/doc-assets.js"></script>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('weekduty', { title: '值周安排', breadcrumb: '系统首页 / 值周安排' });
+
+    var esc = SJ.Utils.escape;
+
+    /* ==================================================================
+     * 常量与基础数据
+     * ================================================================== */
+    var STORE_KEY = 'sj_week_duty_v1';
+    var TERM_WEEKS = 20;                       // 学期总教学周数（本校一学期共20周）
+    var DAYS = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+    // 标准值日时段（值周巡查不使用上课节次：老师上课时无法同时值岗；参照多地学校行政值日制度）
+    var PERIODS = ['早操', '早读', '大课间', '午餐', '午休', '放学', '晚自习', '晚就寝'];
+    // 值周巡查区域预设（值周老师巡查全校，不盯特定班级）
+    var AREAS = ['教学楼', '操场', '食堂', '宿舍', '校门口', '走廊楼道', '卫生间', '全校巡查', '停车场', '功能室'];
+    /* ---------- 值周规则设置（可在「⚙ 设置」中修改，用于自动生成整周安排） ---------- */
+    var SETTINGS_KEY = 'sj_week_duty_settings_v1';
+    var DEFAULT_DUTY_SETTINGS = {
+        teacherTotal: 4, teacherMale: 2, teacherFemale: 2,
+        studentTotal: 5, studentMale: 3, studentFemale: 2,
+        groupTeacher: 2, groupStudent: 2,
+        // 需全体值周人员到岗的时段（其余时段按编组轮值）
+        allPeriods: ['大课间', '午餐', '午休', '晚自习'],
+        areas: ['教学楼', '宿舍楼', '办公楼', '舞台室', '食堂', '晾衣处',
+                '宿舍楼后', '办公楼后', '各班环境区', '校外清洁区',
+                '男生厕所', '女生厕所', '男女沐浴间', '洗漱台'],
+        closing: ['教学楼灯', '舞台室灯', '宿舍楼灯', '办公楼灯', '食堂灯',
+                  '楼廊灯', '球场大灯', '洗漱台水', '食堂边洗漱台水'],
+        // 不参加值周的教职工姓名
+        excludedTeachers: [],
+        // 不参加值周的学生姓名
+        excludedStudents: [],
+        // 「设置」中修改过的各时段巡查区域与工作任务
+        periodDuty: {}
+    };
+    function loadDutySettings() {
+        var s = SJ.Store.getJSON(SETTINGS_KEY) || {};
+        var out = $.extend(true, {}, DEFAULT_DUTY_SETTINGS);
+        ['teacherTotal', 'teacherMale', 'teacherFemale', 'studentTotal', 'studentMale',
+         'studentFemale', 'groupTeacher', 'groupStudent'].forEach(function (k) {
+            if (s[k] !== undefined && s[k] !== '' && !isNaN(Number(s[k]))) out[k] = Number(s[k]);
+        });
+        if (Array.isArray(s.allPeriods)) out.allPeriods = s.allPeriods.slice();
+        if (Array.isArray(s.areas) && s.areas.length) {
+            out.areas = s.areas.map(function (a) { return a === '洗手台' ? '洗漱台' : a; });
+        }
+        if (Array.isArray(s.closing) && s.closing.length) out.closing = s.closing.slice();
+        if (Array.isArray(s.excludedTeachers)) out.excludedTeachers = s.excludedTeachers.slice();
+        if (Array.isArray(s.excludedStudents)) out.excludedStudents = s.excludedStudents.slice();
+        if (s.periodDuty && typeof s.periodDuty === 'object') out.periodDuty = $.extend(true, {}, s.periodDuty);
+        // 兼容旧数据：晚收尾曾保存过“按清单”的笼统表述，丢弃后改用具体清单
+        var oldEnd = out.periodDuty['晚收尾'];
+        if (oldEnd && /按「晚间收尾检查清单」/.test(oldEnd.note || '')) {
+            delete oldEnd.note;
+            if (!Object.keys(oldEnd).length) delete out.periodDuty['晚收尾'];
+        }
+        return out;
+    }
+    var dutySettings = loadDutySettings();
+    function isTeacherExcluded(name) {
+        return (dutySettings.excludedTeachers || []).indexOf(name) >= 0;
+    }
+    // 实际可参与值周的教师（剔除设置为「不值周」的人员）
+    function activeTeachers() {
+        return teacherRoster.filter(function (t) { return !isTeacherExcluded(t.name); });
+    }
+    function isStudentExcluded(name) {
+        return (dutySettings.excludedStudents || []).indexOf(name) >= 0;
+    }
+    // 实际可参与值周的学生（剔除设置为「不值周」的人员）
+    function activeStudents() {
+        return studentRoster.filter(function (n) { return !isStudentExcluded(n); });
+    }
+    // 后勤人员排除关键词（与通知模块/教师考核口径一致）
+    var LOGISTICS_KEYS = ['厨房', '食堂', '超市', '后勤', '小卖部', '保安', '保洁', '宿管', '门卫', '司机'];
+    // 学校领导关键词：职务/部门含这些字样且不带课的，不参与值周安排
+    var LEADER_KEYS = ['校长', '副校长', '校务', '校领导'];
+
+    var term = SJ.Utils.getCurrentTerm() || '';
+
+    /* ---------- 周次推算：开学日之后第一个周一为第1周周一，每周按周一~周日对齐 ---------- */
+    function termStart(t) {
+        var m = /^(\d{4})-(\d{4})(?:学年)?第([一二])学期$/.exec(t || '');
+        if (!m) return null;
+        return m[3] === '一'
+            ? new Date(parseInt(m[1], 10), 7, 26)   // 第一学期 8月26日
+            : new Date(parseInt(m[2], 10), 1, 26);  // 第二学期 2月26日
+    }
+    function firstMonday() {
+        var s = termStart(term);
+        if (!s) return null;
+        var d = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+        d.setDate(d.getDate() + (8 - d.getDay()) % 7); // 向后推到开学日之后第一个周一
+        return d;
+    }
+    function fmtMd(d) { return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+    function weekStart(w) {
+        var fm = firstMonday();
+        if (!fm) return null;
+        return new Date(fm.getFullYear(), fm.getMonth(), fm.getDate() + (w - 1) * 7);
+    }
+    function weekRangeText(w) {
+        var s = weekStart(w);
+        if (!s) return '';
+        var e = new Date(s.getFullYear(), s.getMonth(), s.getDate() + 6);
+        return fmtMd(s) + ' 至 ' + fmtMd(e);
+    }
+    function currentWeek() {
+        var fm = firstMonday();
+        if (!fm) return 1;
+        var now = new Date();
+        var today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        var days = Math.floor((today0 - fm) / 86400000);
+        if (days < 0) return 1;
+        var w = Math.floor(days / 7) + 1;
+        return w > TERM_WEEKS ? TERM_WEEKS : w;
+    }
+
+    /* ---------- 教师名册（仅按「职务」判断：排除后勤职务、不带课的学校领导） ---------- */
+    function teacherPosition(t) {
+        return String((t && t.position) || '');
+    }
+    function isLogistics(t) {
+        // 统一口径：任教类别优先，其次职务/职称；部门（如「财务·超市」）不参与判断
+        return !SJ.Utils.isTeachingStaff(t);
+    }
+    function isNonTeachingLeader(t) {
+        // 名册「任教类别」明确写校领导的，按领导处理（不再依赖职务文本）
+        if (/校领导/.test(String((t && t.staffCat) || ''))) return true;
+        var pos = teacherPosition(t);
+        var isLeader = LEADER_KEYS.some(function (k) { return pos.indexOf(k) >= 0; });
+        if (!isLeader) return false;
+        // 职务明确为老师/教师的（带课领导）仍参与值周
+        return !(pos.indexOf('老师') >= 0 || pos.indexOf('教师') >= 0 || pos.indexOf('教员') >= 0);
+    }
+    var teacherRoster = (SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, term) || [])
+        .filter(function (t) { return !t.resign && !isLogistics(t) && !isNonTeachingLeader(t); });
+
+    /* ---------- 学生名册（实名名册中备注含“学生会”的学生，用于值周学生下拉多选） ---------- */
+    // 说明：只有备注（或学生职务）里写了“学生会”的学生才进入值周名单；已退学学生不参与。
+    var studentGender = {};   // 姓名 -> 性别，供自动编组使用
+    var studentPositioned = {}; // 姓名 -> 1，表示该生可参与值周（学生会成员）
+    function isStudentUnion(s) {
+        // 兼容职务字段、类型/备注字段、名册“备注”列（学生职务）
+        return [s.position, s.remark, s.dropoutNote].some(function (t) {
+            return String(t || '').indexOf('学生会') >= 0;
+        });
+    }
+    var studentRoster = (function () {
+        var seen = {};
+        return (SJ.Dao.list(SJ.KEYS.STUDENTS) || [])
+            .filter(function (s) {
+                if (!s) return false;
+                var name = s.name || s.studentName;
+                if (!name || seen[name]) return false;
+                if (s.dropout || s.dropoutDate) return false;       // 已退学不参与值周
+                if (!isStudentUnion(s)) return false;                // 仅学生会成员参与值周
+                seen[name] = true;
+                studentGender[name] = normGender(s.gender || s.sex || ''); // 记录性别，供自动编组使用
+                studentPositioned[name] = 1;
+                return true;
+            })
+            .map(function (s) { return s.name || s.studentName; });
+    })();
+    // 自动选值周学生时：有职务的优先（0），其余在后（1），同档内仍按周轮换
+    function studentPickScore(name) { return studentPositioned[name] ? 0 : 1; }
+
+    /* ---------- 班级名册（本学期，按年级顺序） ---------- */
+    var gradeList = SJ.Dao.listByTerm(SJ.KEYS.GRADES, term) || [];
+    var gradeOrder = {};
+    gradeList.forEach(function (g, i) { gradeOrder[g.id] = i; });
+    function gradeName(gid) {
+        var g = gradeList.filter(function (x) { return x.id === gid; })[0];
+        return g ? (g.name || '') : '';
+    }
+    var classList = (SJ.Dao.listByTerm(SJ.KEYS.CLASSES, term) || []).slice().sort(function (a, b) {
+        var ga = gradeOrder[a.gradeId] !== undefined ? gradeOrder[a.gradeId] : 999;
+        var gb = gradeOrder[b.gradeId] !== undefined ? gradeOrder[b.gradeId] : 999;
+        if (ga !== gb) return ga - gb;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN', { numeric: true });
+    });
+
+    /* ==================================================================
+     * 课程编排数据（排课结果）：值周排岗避开老师有课的时段
+     * 数据源：教务 · 课程编排的排课结果 sj_schedule_timetable
+     *   {term, classId, dayIndex, periodIndex, courseId, subjectId, teacherId, isSelfStudy}
+     *   dayIndex 0~4 = 周一~周五；periodIndex 0=早读, 1~7=第1~7节, 8=晚自习
+     * ================================================================== */
+    var timetable = (SJ.Dao.list(SJ.KEYS.SCHEDULE_TIMETABLE) || [])
+        .filter(function (t) { return t.term === term; });
+    // 姓名 → 教师ID（取全部教师记录：同名或跨学期重复记录都能命中，避免查不到而误判「无课」）
+    var teacherIdsByName = {};
+    (SJ.Dao.list(SJ.KEYS.TEACHERS) || []).forEach(function (t) {
+        if (!t.name || !t.id) return;
+        (teacherIdsByName[t.name] || (teacherIdsByName[t.name] = [])).push(t.id);
+    });
+    // teacherId -> { "dayIndex-periodIndex": true }
+    var teacherBusyMap = {};
+    timetable.forEach(function (t) {
+        if (!t.teacherId) return;
+        var key = t.dayIndex + '-' + t.periodIndex;
+        (teacherBusyMap[t.teacherId] || (teacherBusyMap[t.teacherId] = {}))[key] = true;
+    });
+    // 值周时段 → 课表节次；早操/早读/大课间/午餐/午休/放学/晚自习/晚就寝等无对应课节，视为全员有空
+    // 说明：早读、晨读、晚自习课程不参与值周冲突计算（这些时段老师一律视为有空）
+    var PERIOD_TO_TT = {
+        '第1节': 1, '第2节': 2, '第3节': 3, '第4节': 4,
+        '第5节': 5, '第6节': 6, '第7节': 7
+    };
+    // 判断某老师在「星期+时段」是否有课（周六、周日及无课节映射的时段一律无课）
+    function teacherBusyAt(name, day, period) {
+        var di = DAYS.indexOf(day);
+        if (di < 0 || di > 4) return false;
+        var pi = PERIOD_TO_TT[period];
+        if (pi === undefined) return false;
+        var tids = teacherIdsByName[name];
+        if (!tids || !tids.length) return false;
+        return tids.some(function (tid) {
+            return !!(teacherBusyMap[tid] && teacherBusyMap[tid][di + '-' + pi]);
+        });
+    }
+    // 某巡查时段中有课冲突的值周老师名单；weekTeachers 缺省时取本周已选值周老师
+    // 只有「本时段列出的老师全都有课」才算冲突；有人无课时由无课的人单独执行
+    function slotConflictNames(s, weekTeachers) {
+        if (!s || !s.day || !s.period) return [];
+        var names = [];
+        if (s.teacher === '全体值周教师') {
+            names = (weekTeachers || state.rec.teachers || []).slice();
+        } else {
+            names = String(s.teacher || '').split('、').filter(Boolean);
+        }
+        var busy = names.filter(function (n) { return teacherBusyAt(n, s.day, s.period); });
+        return (busy.length && busy.length === names.length) ? busy : [];
+    }
+    // 某周记录中的冲突时段（不切换当前周，用于下拉标记与冲突汇总）
+    function recConflictList(rec) {
+        if (!rec || !rec.slots) return [];
+        var out = [];
+        rec.slots.forEach(function (s) {
+            var cn = slotConflictNames(s, rec.teachers || []);
+            if (cn.length) out.push((s.day || '') + ' ' + (s.period || '') + '（' + cn.join('、') + ' 有课）');
+        });
+        return out;
+    }
+    // 周次下拉标记有冲突的周
+    function refreshConflictMarks() {
+        var map = {};
+        loadAll().forEach(function (r) {
+            if (r.term === term && recConflictList(r).length) map[Number(r.week)] = 1;
+        });
+        $('#wdWeekSel option').each(function () {
+            var w = Number(this.value);
+            $(this).text('第' + w + '周' + (map[w] ? '（有冲突）' : ''));
+        });
+    }
+    // 从编组中按轮换顺序挑出「该时段有课人数最少」的一组（优先全组无课；全都有课时取冲突最少者，另做安排）
+    function pickFreeGroup(tGroups, day, period, startIdx, busyFn) {
+        busyFn = busyFn || teacherBusyAt;
+        var best = startIdx % Math.max(1, tGroups.length), bestCnt = Infinity;
+        for (var k = 0; k < tGroups.length; k++) {
+            var idx = (startIdx + k) % tGroups.length;
+            var cnt = 0;
+            (tGroups[idx] || []).forEach(function (p) {
+                if (busyFn(p.name, day, period)) cnt++;
+            });
+            if (cnt < bestCnt) { bestCnt = cnt; best = idx; }
+            if (cnt === 0) break;
+        }
+        return { idx: best, conflicts: bestCnt === Infinity ? 0 : bestCnt };
+    }
+    // 该时段无课的值周老师名单
+    function freeTeachersAt(day, period, weekTeachers) {
+        return (weekTeachers || []).filter(function (n) { return !teacherBusyAt(n, day, period); });
+    }
+    // 编组排人：两人一组时，只要组内有一人无课，就由无课的人单独执行该时段；
+    // 只有整组都有课时才算冲突（不再把有课老师补回岗位）
+    function pickDutyGroup(tGroups, day, period, startIdx, weekTeachers, busyFn) {
+        busyFn = busyFn || teacherBusyAt;
+        var base = pickFreeGroup(tGroups, day, period, startIdx, busyFn);
+        var group = (tGroups[base.idx] || []).map(function (p) { return p.name; }).filter(Boolean);
+        var names = group.filter(function (n) { return !busyFn(n, day, period); });
+        // 全组都有课：无人可执行，保留名单并标记冲突
+        if (!names.length) names = group.slice();
+        return {
+            names: names,
+            idx: base.idx,
+            conflicts: names.filter(function (n) { return busyFn(n, day, period); })
+        };
+    }
+    // 值周学生：每次安排固定人数（至少2人），先从本组无课学生中选，人数不足时从其他组无课学生补齐，
+    // 并保持男女搭配；确实无课人员不够时才用有课学生补位并标记冲突
+    function pickStudentGroup(tGroups, day, period, startIdx, groupSize) {
+        var base = pickFreeGroup(tGroups, day, period, startIdx, studentBusyAt);
+        var group = tGroups[base.idx] || [];
+        // 奇数人数时允许其中一个组多 1 人，按该组实际人数安排，避免有人整周排不上
+        var need = group.length || Math.max(2, Number(groupSize) || 2);
+        if (need < 2 && tGroups.length > 1) need = 2;
+        var all = [];
+        tGroups.forEach(function (g) { all = all.concat(g); });
+        var freeAll = all.filter(function (p) { return !studentBusyAt(p.name, day, period); });
+        var groupFree = group.filter(function (p) { return !studentBusyAt(p.name, day, period); });
+        var pool = groupFree.concat(freeAll.filter(function (p) { return groupFree.indexOf(p) < 0; }));
+        var names = mixedPick(pool, need);
+        var conflicts = [];
+        if (names.length < need) {
+            // 无课人数不足：用组内其他学生补足，并提示该时段有课
+            group.forEach(function (p) {
+                if (names.length < need && names.indexOf(p.name) < 0) names.push(p.name);
+            });
+            conflicts = names.filter(function (n) { return studentBusyAt(n, day, period); });
+        }
+        return { names: names, idx: base.idx, conflicts: conflicts };
+    }
+    // 按男女交替顺序取人，保证小组内男女搭配
+    function mixedPick(pool, need) {
+        var out = [], used = {};
+        function add(p) {
+            if (p && !used[p.name] && out.length < need) { used[p.name] = 1; out.push(p.name); }
+        }
+        var males = pool.filter(function (p) { return normGender(p.gender) === '男'; });
+        var females = pool.filter(function (p) { return normGender(p.gender) === '女'; });
+        var others = pool.filter(function (p) { return !normGender(p.gender); });
+        for (var i = 0; out.length < need && (i < males.length || i < females.length); i++) {
+            if (males[i]) add(males[i]);
+            if (females[i]) add(females[i]);
+        }
+        others.forEach(add);
+        pool.forEach(add);
+        return out;
+    }
+    // 统一性别写法，兼容“男/男生/M/male”等
+    function normGender(g) {
+        var v = String(g || '').trim();
+        if (v === '女' || v === '女生' || v === 'F' || v === 'f' || /^female$/i.test(v)) return '女';
+        if (v === '男' || v === '男生' || v === 'M' || v === 'm' || /^male$/i.test(v)) return '男';
+        return '';
+    }
+    // 全员到岗时段的实际到岗名单：剔除该时段有课的老师；
+    // 只要还有无课老师就不算冲突，只有全体都有课时才提示
+    function allDutyNames(day, period, weekTeachers) {
+        var conflicts = (weekTeachers || []).filter(function (n) { return teacherBusyAt(n, day, period); });
+        var free = freeTeachersAt(day, period, weekTeachers);
+        return {
+            teacher: (conflicts.length && free.length) ? free.join('、') : '全体值周教师',
+            conflicts: (!free.length && conflicts.length) ? conflicts : []
+        };
+    }
+
+    /* ---------- 值周学生：按所属班级课表判断该时段是否有课 ---------- */
+    var studentClassIdByName = {};
+    (SJ.Dao.list(SJ.KEYS.STUDENTS) || []).forEach(function (s) {
+        var n = s && (s.name || s.studentName);
+        if (n && s.classId && studentClassIdByName[n] === undefined) studentClassIdByName[n] = s.classId;
+    });
+    var classBusyMap = {};
+    timetable.forEach(function (t) {
+        if (!t.classId) return;
+        var key = t.dayIndex + '-' + t.periodIndex;
+        (classBusyMap[t.classId] || (classBusyMap[t.classId] = {}))[key] = true;
+    });
+    // 判断某值周学生在「星期+时段」是否有课（按班级课程表）
+    // 说明：早读、晚自习是值周学生正常巡查时段，不计为冲突；仅上课节次才算有课
+    function studentBusyAt(name, day, period) {
+        var di = DAYS.indexOf(day);
+        if (di < 0 || di > 4) return false;
+        var pi = PERIOD_TO_TT[period];
+        if (pi === undefined) return false;
+        var cid = studentClassIdByName[name];
+        return !!(cid && classBusyMap[cid] && classBusyMap[cid][di + '-' + pi]);
+    }
+
+    /* ==================================================================
+     * 数据存取（按学期+周次）
+     * ================================================================== */
+    // 值班记录统一走 Dao：读取 Dao.list，写入 Dao.save（自动进备份/级联，数据减少时立即落盘）
+    function loadAll() { return SJ.Dao.list(STORE_KEY); }
+    function saveAll(arr) { SJ.Dao.save(STORE_KEY, arr); }
+    function blankRec(w) {
+        return {
+            id: 'wd_' + term + '_' + w, term: term, week: w,
+            teachers: [], students: '', slots: [], updatedAt: 0
+        };
+    }
+    function loadRec(w) {
+        var all = loadAll();
+        for (var i = 0; i < all.length; i++) {
+            if (all[i].term === term && Number(all[i].week) === Number(w)) return all[i];
+        }
+        return blankRec(w);
+    }
+
+    var state = {
+        week: currentWeek(),     // 当前查看的周次（默认自动同步到本周）
+        rec: null,               // 当前周次的安排记录
+        mode: 'view'             // view 信息表 / edit 手动微调
+    };
+    state.rec = loadRec(state.week);
+
+    // 自动保存（防抖，避免重绘导致光标丢失；失焦/关闭页面立即补存）
+    var saveTimer = null;
+    function persist(immediate) {
+        function doSave() {
+            var all = loadAll();
+            state.rec.term = term;
+            state.rec.week = state.week;
+            state.rec.updatedAt = Date.now();
+            var idx = -1;
+            for (var i = 0; i < all.length; i++) {
+                if (all[i].term === term && Number(all[i].week) === Number(state.week)) { idx = i; break; }
+            }
+            if (idx >= 0) all[idx] = state.rec; else all.push(state.rec);
+            saveAll(all);
+            renderView(); // 编辑改动实时反映到信息表
+            $('#wdSaveTip').addClass('show').text('已保存 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+        }
+        if (immediate) {
+            if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+            doSave();
+            return;
+        }
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(function () { saveTimer = null; doSave(); }, 500);
+    }
+    window.addEventListener('pagehide', function () { persist(true); });
+
+    /* ==================================================================
+     * 页面骨架
+     * ================================================================== */
+    var weekOptions = '';
+    for (var w = 1; w <= TERM_WEEKS; w++) {
+        weekOptions += '<option value="' + w + '">第' + w + '周</option>';
+    }
+
+    $content.html(
+        '<div class="page-header">' +
+          '<div class="page-head-text">' +
+            '<h1 class="page-title">值周安排</h1>' +
+            '<p class="page-desc" id="wdWeekRange"></p>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="panel">' +
+          '<div class="panel-toolbar">' +
+            '<div class="search-box">' +
+                '<div class="wd-week-nav">' +
+                    '<button type="button" class="wd-nav-btn" id="wdPrev" title="上一周">‹</button>' +
+                    '<select class="form-select form-select-sm wd-week-sel" id="wdWeekSel">' + weekOptions + '</select>' +
+                    '<button type="button" class="wd-nav-btn" id="wdNext" title="下一周">›</button>' +
+                    '<button type="button" class="wd-thisweek-btn" id="wdThisWeek" title="快速回到本周">回到本周</button>' +
+                    '<span class="wd-cur-badge" id="wdCurBadge" style="display:none;">本周</span>' +
+                '</div>' +
+            '</div>' +
+            '<div class="btn-group-action">' +
+                '<span class="wd-save-tip" id="wdSaveTip"></span>' +
+                '<button type="button" class="btn btn-primary btn-sm" data-keep="1" id="wdOneClick" title="按课程表自动生成第1~20周整学期值周安排">生成全学期</button>' +
+                '<button type="button" class="btn btn-outline-primary btn-sm" data-keep="1" id="wdDutyStats" title="查看本学期每位老师的累计值周次数">值周次数</button>' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm" data-keep="1" id="wdToggleEdit" title="自动安排后如仍需调整，可进入手动微调">微调</button>' +
+                '<button type="button" class="btn btn-outline-primary btn-sm" data-keep="1" id="wdExportWord" title="导出本周值周安排为Word">导出Word</button>' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm" data-keep="1" id="wdExportTerm" title="下载本学期全部周次的值周安排（每周一个Word，打包为zip）">下载全学期</button>' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm" data-keep="1" id="wdSettings" title="设置值周人数、男女比例、编组、全员到岗时段、巡查区域与工作任务">设置</button>' +
+                '<div class="ds-more">' +
+                  '<button type="button" class="btn btn-sm btn-outline-secondary ds-more-btn" aria-haspopup="true" aria-expanded="false">' +
+                    '<i class="bi bi-three-dots" aria-hidden="true"></i><span>更多</span>' +
+                  '</button>' +
+                  '<div class="ds-menu">' +
+                    '<div class="ds-menu-label">数据</div>' +
+                    '<button type="button" class="ds-menu-item" id="wdTemplate" title="下载全学期值周编排模板（第1~20周）">下载模板</button>' +
+                    '<button type="button" class="ds-menu-item" id="wdImport" title="导入按模板填好的值周学生名单 Excel">导入Excel</button>' +
+                    '<div class="ds-menu-sep"></div>' +
+                    '<button type="button" class="ds-menu-item is-danger" id="wdClearWeek" title="清除本学期全部周次已安排的值周内容">清除全部值周</button>' +
+                  '</div>' +
+                '</div>' +
+                '<input type="file" id="wdImportFile" accept=".xlsx,.xls" hidden>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="wd-tip" id="wdTip" style="display:none;"></div>' +
+
+          // —— 查看模式：值周信息表 ——
+          '<div id="wdView" style="display:none;"></div>' +
+
+          // —— 手动微调（默认隐藏，自动安排后一般无需修改） ——
+          '<div id="wdEdit" style="display:none;">' +
+            '<div class="wd-card wd-slots">' +
+                '<div class="wd-slots-head">' +
+                    '<div class="wd-card-title">手动微调</div>' +
+                    '<div class="wd-edit-actions">' +
+                        '<button type="button" class="btn btn-outline-primary btn-sm" id="wdRegen" title="按当前设置和课程表只重新生成本周">重新自动安排</button>' +
+                        '<button type="button" class="btn btn-outline-secondary btn-sm" id="wdAddSlot">添加时段</button>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="wd-edit-grid">' +
+                    '<div class="wd-card wd-card-teachers">' +
+                        '<div class="wd-card-title">值周老师（<span class="cnt">已选 <span id="wdTeacherCount">0</span> 人</span>）</div>' +
+                        '<div class="wd-ms" id="wdTeacherMulti"></div>' +
+                    '</div>' +
+                    '<div class="wd-card wd-card-students">' +
+                        '<div class="wd-card-title">值周学生（<span class="cnt">已选 <span id="wdStudentCount">0</span> 人</span>）</div>' +
+                        '<div class="wd-ms" id="wdStudentMulti"></div>' +
+                    '</div>' +
+                '</div>' +
+                '<datalist id="wdPeriodList">' + periodDatalist() + '</datalist>' +
+                '<datalist id="wdAreaList">' + areaDatalist() + '</datalist>' +
+                '<table class="wd-edit-table"><thead><tr>' +
+                    '<th>星期</th>' +
+                    '<th>时段</th>' +
+                    '<th>值日教师</th>' +
+                    '<th>值周学生</th>' +
+                    '<th>巡查区域</th>' +
+                    '<th>备注</th>' +
+                    '<th class="cell-actions">操作</th>' +
+                '</tr></thead><tbody id="wdSlotBody"></tbody></table>' +
+            '</div>' +
+        '</div>'
+    );
+
+    /* ==================================================================
+     * 查看模式：渲染值周信息表（纸面预览，与导出 Word 同版式）
+     * ================================================================== */
+    // 把 students（数组或字符串）统一转为显示文本
+    function studentsText(s) {
+        if (Array.isArray(s)) return s.join('、');
+        return s || '';
+    }
+    // 值周工作要求（纸面预览与导出 Word 共用，按公文正文条款表述）
+    function requirementItems() {
+        var st = dutySettings;
+        var allP = (st.allPeriods || []).slice();
+        var items = [];
+        items.push('按时到岗，全程值守。值周人员按表列时段提前到岗，巡查区域全覆盖；' +
+            (allP.length ? allP.join('、') + '等时段全员到岗，' : '') + '不得脱岗、漏岗。');
+        items.push('认真巡查，当日记录。重点检查学生到校、课堂秩序、课间活动、就餐就寝及校园安全隐患，发现问题当场处置并记录，重要情况及时报告值周领导。');
+        if (st.closing && st.closing.length) {
+            items.push('晚间收尾，逐项清场。每晚巡查结束后，按同一清单逐项检查：' + st.closing.join('、') +
+                '，做到人走灯灭、水断电关、门窗锁闭，确认无遗漏后离岗。');
+        }
+        items.push('周末值守，不留空档。周五放学后至周六，留校学生由值周人员统一管理，做好就餐、晚自习、就寝秩序维护和校园安全巡查。');
+        items.push('周清周结，按时交接。周日汇总本周检查数据、撰写值周工作小结，下午报送学校办公室；19:30 周例会汇报，会后与下周值周组交接。');
+        return items;
+    }
+    // 巡查时段的展示顺序（纸面第三点与设置面板共用）
+    var DUTY_PERIOD_ORDER = ['早操', '早读', '大课间', '午餐', '午休', '放学', '晚自习', '晚就寝',
+        '晚收尾', '上午值守', '下午值守', '晚餐', '晚间值守'];
+    // 巡查区域及工作内容（按标准岗位职责顺序，供纸面第三点与 Word 共用）
+    function areaDutyItems() {
+        var seen = {}, out = [];
+        var st = dutySettings;
+        DUTY_PERIOD_ORDER.forEach(function (p) {
+            var d = PERIOD_DUTY[p];
+            if (!d) return;
+            var note = d.note;
+            // 晚收尾直接列出设置中的检查清单，不写“按清单”这种指向性表述
+            if (p === '晚收尾' && st.closing && st.closing.length &&
+                !(st.periodDuty && st.periodDuty['晚收尾'] && st.periodDuty['晚收尾'].note)) {
+                note = '逐项检查并关闭：' + st.closing.join('、') + '；确认门窗锁闭、无人员滞留后填写收尾记录';
+            }
+            var key = d.area + '|' + note;
+            if (seen[key]) return;
+            seen[key] = 1;
+            out.push(d.area + '：' + note);
+        });
+        return out;
+    }
+
+    // 本周是否已有安排（无数据时禁用导出）
+    function weekHasData() {
+        var rec = state.rec || {};
+        return !!((rec.teachers && rec.teachers.length) || (rec.slots && rec.slots.length) || studentsText(rec.students));
+    }
+    // 本学期任一周是否已有安排（无数据时禁用清除）
+    function termHasData() {
+        var all = loadAll();
+        for (var i = 0; i < all.length; i++) {
+            var r = all[i];
+            if (r.term !== term) continue;
+            if ((r.teachers && r.teachers.length) || (r.slots && r.slots.length) || studentsText(r.students)) return true;
+        }
+        return false;
+    }
+    function updateEmptyGuard() {
+        SJ.Utils.emptyActionGuard(!weekHasData(), ['#wdExportWord'], []);
+        SJ.Utils.emptyActionGuard(!termHasData(), ['#wdClearWeek', '#wdExportTerm'], []);
+    }
+
+    function renderView() {
+        var rec = state.rec;
+        var hasContent = weekHasData();
+        var h = '<div class="wd-paper">';
+        // 文件头与导出的 Word 保持一致
+        if (window.SJ_LETTERHEAD_B64) {
+            h += '<div class="wd-paper-head"><img src="data:image/png;base64,' + window.SJ_LETTERHEAD_B64 + '" alt="学校文件头"></div>';
+        }
+        h += '<div class="wd-paper-title">第' + state.week + '周值周工作安排</div>';
+        h += '<div class="wd-paper-sub">' + esc(term || '未设置学期') + '　' + esc(weekRangeText(state.week)) + '</div>';
+
+        if (!hasContent) {
+            h += '<div class="wd-paper-empty">本周尚未安排值周内容<br>点击工具条上的「生成全学期」，系统会按课程表自动安排值周师生</div>';
+        } else {
+            // 一、值周人员
+            var teacherText = (rec.teachers && rec.teachers.length) ? rec.teachers.join('、') : '（未安排）';
+            var studentText = studentsText(rec.students) || '（未填写）';
+            h += '<div class="wd-paper-section">一、值周人员</div>';
+            h += '<table class="wd-doc-table wd-info-table"><tbody>' +
+                '<tr><td class="lab">值周老师</td><td class="txt">' + esc(teacherText) + '</td></tr>' +
+                '<tr><td class="lab">值周学生会</td><td class="txt">' + esc(studentText) + '</td></tr>' +
+                '</tbody></table>';
+
+            // 二、值周巡查安排
+            h += '<div class="wd-paper-section">二、值周巡查安排</div>';
+            h += '<table class="wd-doc-table"><thead><tr>' +
+                '<th style="width:8%;">星期</th><th style="width:24%;">时段</th>' +
+                '<th style="width:21%;">值日教师</th><th style="width:19%;">值周学生</th><th style="width:28%;">巡查区域</th>' +
+                '</tr></thead><tbody>';
+            if (rec.slots && rec.slots.length) {
+                sortSlots();
+                // 同一天内「值日教师 + 值周学生 + 巡查区域」相同的连续时段合并为一行
+                var rows = [];
+                rec.slots.forEach(function (s) {
+                    var row = { day: s.day || '', period: [s.period || ''], teacher: s.teacher || '',
+                        student: s.student || '', area: s.area || s.className || '' };
+                    var prev = rows[rows.length - 1];
+                    // 区域为空或「—」视为无区域，连续的同类时段仍合并为一行
+                    var na = function (x) { return (!x || x === '—' || x === '-') ? '' : x; };
+                    if (prev && prev.day === row.day && prev.teacher === row.teacher &&
+                        prev.student === row.student && na(prev.area) === na(row.area)) {
+                        if (prev.period.indexOf(row.period[0]) < 0) prev.period.push(row.period[0]);
+                    } else {
+                        rows.push(row);
+                    }
+                });
+                rows.forEach(function (r) {
+                    h += '<tr>' +
+                        '<td>' + esc(r.day) + '</td>' +
+                        '<td>' + r.period.map(function (p) { return esc(p); }).join('、') + '</td>' +
+                        '<td>' + (r.teacher ? esc(r.teacher) : '—') + '</td>' +
+                        '<td>' + (r.student ? esc(r.student) : '—') + '</td>' +
+                        '<td>' + (r.area ? esc(r.area) : '—') + '</td>' +
+                    '</tr>';
+                });
+            } else {
+                h += '<tr><td colspan="5" style="color:#999;padding:16px 0;">（本周暂未安排巡查时间）</td></tr>';
+            }
+            h += '</tbody></table>';
+
+            // 三、巡查区域（区域：工作内容）
+            h += '<div class="wd-paper-section">三、巡查区域与工作任务</div>';
+            h += '<div class="wd-paper-req">';
+            areaDutyItems().forEach(function (t, i) {
+                h += '<p>' + (i + 1) + '. ' + esc(t) + '</p>';
+            });
+            h += '</div>';
+
+            // 四、值周工作要求
+            h += '<div class="wd-paper-section">四、值周工作要求</div>';
+            h += '<div class="wd-paper-req">';
+            requirementItems().forEach(function (t, i) {
+                h += '<p>' + (i + 1) + '. ' + esc(t) + '</p>';
+            });
+            h += '</div>';
+
+            // 落款（校名、处室、日期，并加盖学校公章）
+            var now = new Date();
+            h += '<div class="wd-paper-foot"><div class="wd-paper-sign">' +
+                '<img class="wd-paper-seal" src="../tupian/蓝色公章.png" alt="公章">' +
+                esc((SJ.SCHOOL && SJ.SCHOOL.nameCN) || '榮玲康胶队中小学') + '<br>政教处<br>' +
+                now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日' +
+                '</div></div>';
+        }
+        h += '</div>';
+        $('#wdView').html(h);
+        updateEmptyGuard();
+    }
+
+    /* ---------- 模式切换：view 信息表 / edit 手动微调 ---------- */
+    function setMode(mode) {
+        if (state.mode === 'edit' && mode !== 'edit') persist(true); // 离开编辑先落盘
+        state.mode = mode;
+        $('#wdView').toggle(mode === 'view');
+        $('#wdEdit').toggle(mode === 'edit');
+        $('#wdToggleEdit').toggleClass('active', mode === 'edit')
+            .text(mode === 'edit' ? '完成微调' : '微调');
+        if (mode === 'view') renderView();
+        if (mode === 'edit') { renderTeacherMulti(); renderStudentMulti(); renderSlots(); }
+    }
+    $('#wdToggleEdit').on('click', function () {
+        setMode(state.mode === 'edit' ? 'view' : 'edit');
+    });
+
+    /* ---------- 周次导航 ---------- */
+    function refreshWeekUi() {
+        $('#wdWeekSel').val(String(state.week));
+        $('#wdWeekRange').text(weekRangeText(state.week));
+        $('#wdPrev').prop('disabled', state.week <= 1);
+        $('#wdNext').prop('disabled', state.week >= TERM_WEEKS);
+        $('#wdCurBadge').toggle(state.week === currentWeek());
+        $('#wdThisWeek').prop('disabled', state.week === currentWeek());
+        refreshConflictMarks();
+    }
+    function gotoWeek(w) {
+        w = Math.max(1, Math.min(TERM_WEEKS, w));
+        persist(true); // 切换前先把当前周的修改落盘
+        state.week = w;
+        state.rec = loadRec(w);
+        refreshWeekUi();
+        renderTeacherMulti();
+        renderStudentMulti();
+        renderSlots();
+        renderView();
+        $('#wdSaveTip').removeClass('show');
+        $('#wdTip').hide();
+    }
+    $('#wdPrev').on('click', function () { gotoWeek(state.week - 1); });
+    $('#wdNext').on('click', function () { gotoWeek(state.week + 1); });
+    $('#wdThisWeek').on('click', function () { gotoWeek(currentWeek()); });
+    $('#wdWeekSel').on('change', function () { gotoWeek(parseInt($(this).val(), 10)); });
+
+    /* ---------- 清除本学期全部值周安排数据 ---------- */
+    $('#wdClearWeek').on('click', function () {
+        if (!termHasData()) { SJ.Utils.alert('暂无数据，无法导出或清除', 'warning'); return; }
+        SJ.Utils.confirm('确定清除本学期全部周次（第1~' + TERM_WEEKS + ' 周）已安排的值周老师、学生会和巡查时段吗？此操作不可恢复。', function () {
+            // 丢弃尚未落盘的改动，避免清除后又被自动保存写回
+            if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+            saveAll(loadAll().filter(function (r) { return r.term !== term; }));
+            state.rec = blankRec(state.week);
+            $('#wdTeacherCount, #wdStudentCount').text('0');
+            renderTeacherMulti();
+            renderStudentMulti();
+            renderSlots();
+            renderView();
+            $('#wdSaveTip').removeClass('show').text('');
+            $('#wdTip').hide().text('');
+            SJ.Utils.alert('已清除本学期全部值周安排数据', 'success');
+        });
+    });
+
+    /* ---------- 查看本学期老师/学生的累计值周次数 ---------- */
+    $('#wdDutyStats').on('click', function () {
+        // 统计本学期每人的值周周次（同一周只计一次）
+        function collect(field) {
+            var map = {};
+            loadAll().forEach(function (r) {
+                if (r.term !== term) return;
+                var arr = field === 'students'
+                    ? studentsText(r.students).split(/[、，,\s]+/)
+                    : (r.teachers || []);
+                arr.forEach(function (raw) {
+                    var n = String(raw || '').trim();
+                    if (!n || n === '全体值周学生') return;
+                    var m = map[n] || (map[n] = { count: 0, weeks: [] });
+                    var w = Number(r.week);
+                    if (m.weeks.indexOf(w) < 0) { m.weeks.push(w); m.count++; }
+                });
+            });
+            return map;
+        }
+        // 名单：实名名册顺序在前，名册外的历史姓名追加在后；按次数从多到少排列
+        function prepare(rosterNames, stats) {
+            var names = [], seen = {};
+            rosterNames.forEach(function (n) {
+                n = String(n || '').trim();
+                if (n && !seen[n]) { seen[n] = 1; names.push(n); }
+            });
+            Object.keys(stats).forEach(function (n) { if (!seen[n]) { seen[n] = 1; names.push(n); } });
+            var order = {};
+            names.forEach(function (n, i) { order[n] = i; });
+            var list = names.slice().sort(function (a, b) {
+                var ca = (stats[a] && stats[a].count) || 0, cb = (stats[b] && stats[b].count) || 0;
+                return ca !== cb ? cb - ca : order[a] - order[b];
+            });
+            return {
+                list: list,
+                joined: list.filter(function (n) { return stats[n] && stats[n].count; }).length
+            };
+        }
+        var data = {
+            teacher: {
+                stats: collect('teachers'),
+                roster: teacherRoster.map(function (t) { return t.name; })
+            },
+            student: {
+                stats: collect('students'),
+                roster: studentRoster
+            }
+        };
+        data.teacher = $.extend(data.teacher, prepare(data.teacher.roster, data.teacher.stats));
+        data.student = $.extend(data.student, prepare(data.student.roster, data.student.stats));
+
+        function tableHtml(kind) {
+            var d = data[kind], label = kind === 'teacher' ? '老师' : '学生';
+            if (!d.list.length) {
+                return '<div class="empty-tip">本学期暂无' + label + '值周数据</div>';
+            }
+            var rows = d.list.map(function (n, i) {
+                var info = d.stats[n] || { count: 0, weeks: [] };
+                var weeks = info.weeks.slice().sort(function (a, b) { return a - b; })
+                    .map(function (w) { return '第' + w + '周'; }).join('、') || '—';
+                return '<tr' + (info.count ? '' : ' class="text-muted"') + '>' +
+                    '<td class="text-center col-num">' + (i + 1) + '</td>' +
+                    '<td>' + esc(n) + '</td>' +
+                    '<td class="text-center"><b class="v-accent">' + info.count + '</b></td>' +
+                    '<td class="wd-hint">' + esc(weeks) + '</td>' +
+                '</tr>';
+            }).join('');
+            return '<div class="wd-scroll-box">' +
+                '<table class="table table-sm table-hover wd-stat-table">' +
+                  '<thead><tr>' +
+                    '<th class="col-num text-center">序号</th>' +
+                    '<th>' + label + '</th>' +
+                    '<th class="text-center">总值周次数</th>' +
+                    '<th>值周周次</th>' +
+                  '</tr></thead>' +
+                  '<tbody>' + rows + '</tbody>' +
+                '</table>' +
+            '</div>';
+        }
+
+        var html =
+            '<div class="modal fade" id="wdStatsModal" tabindex="-1" aria-labelledby="wdStatsTitle">' +
+              '<div class="modal-dialog modal-lg modal-dialog-centered">' +
+                '<div class="modal-content">' +
+                  '<div class="modal-header">' +
+                    '<h5 class="modal-title" id="wdStatsTitle">值周次数</h5>' +
+                    '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>' +
+                  '</div>' +
+                  '<div class="modal-body">' +
+                    '<div class="d-flex align-items-center gap-2 mb-2">' +
+                      '<div class="btn-group btn-group-sm" role="group">' +
+                        '<button type="button" class="btn btn-primary" data-kind="teacher">老师</button>' +
+                        '<button type="button" class="btn btn-outline-primary" data-kind="student">学生</button>' +
+                      '</div>' +
+                      '<div class="fw-semibold">' + esc(term || '本学期') + ' 值周次数统计</div>' +
+                      '<div class="text-muted ms-auto wd-hint" id="wdStatsMeta"></div>' +
+                    '</div>' +
+                    '<div id="wdStatsTableWrap"></div>' +
+                  '</div>' +
+                  '<div class="modal-footer">' +
+                    '<button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">关闭</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        $('#wdStatsModal').remove();
+        $('body').append(html);
+        var $m = $('#wdStatsModal');
+        function renderStats(kind) {
+            var d = data[kind], label = kind === 'teacher' ? '老师' : '学生';
+            $m.find('#wdStatsTableWrap').html(tableHtml(kind));
+            var activeCount = kind === 'teacher' ? activeTeachers().length : activeStudents().length;
+            var excludedCount = d.list.length - activeCount;
+            var slots = TERM_WEEKS * (kind === 'teacher' ? dutySettings.teacherTotal : dutySettings.studentTotal);
+            var lo = activeCount ? Math.floor(slots / activeCount) : 0;
+            var hi = activeCount ? Math.ceil(slots / activeCount) : 0;
+            var targetText = activeCount ? ('；每人应值 ' + (lo === hi ? lo : lo + '~' + hi) + ' 次') : '';
+            $m.find('#wdStatsMeta').text('共 ' + d.list.length + ' 位' + label +
+                (excludedCount > 0 ? '（含 ' + excludedCount + ' 人不值周）' : '') +
+                '，已参与值周 ' + d.joined + ' 人' + targetText);
+            $m.find('[data-kind]').each(function () {
+                var on = $(this).attr('data-kind') === kind;
+                $(this).toggleClass('btn-primary', on).toggleClass('btn-outline-primary', !on);
+            });
+        }
+        $m.on('click', '[data-kind]', function () { renderStats($(this).attr('data-kind')); });
+        renderStats('teacher');
+        $m.modal('show');
+        $m.on('hidden.bs.modal', function () { $m.remove(); });
+    });
+
+    /* ---------- 多选网格组件（点击展开，四列展示，点击切换选中） ---------- */
+    // options: 字符串数组；selected: 已选字符串数组；onChange(arr)；hint: 触发框右侧操作提示
+    function initMultiSelect(containerSel, options, selected, onChange, hint) {
+        var $box = $(containerSel);
+        var ns = containerSel.replace(/[^a-zA-Z0-9]/g, '');
+        var open = false;
+        options = options || [];
+        selected = selected || [];
+
+        // 解绑旧事件，避免重复绑定
+        $box.off('click');
+        $(document).off('mousedown.' + ns);
+
+        function renderTrigger() {
+            // 触发框只显示操作提示，已选姓名统一在下拉面板与卡片标题中查看
+            var label = hint || '点击选择…';
+            $box.html(
+                '<div class="wd-ms-trigger' + (open ? ' open' : '') + '">' +
+                    '<span class="label' + (selected.length ? '' : ' empty') + '">' + esc(label) + '</span>' +
+                    '<span class="arrow">▼</span>' +
+                '</div>' +
+                (open ? renderPanel() : '')
+            );
+        }
+
+        function renderPanel() {
+            var head = '<div class="wd-ms-head">' +
+                '<span>已选 ' + selected.length + ' 人</span>' +
+                (options.length ? '<a class="ms-all">全选</a><a class="ms-none">清除</a>' : '') +
+                '</div>';
+            var grid = '';
+            if (!options.length) {
+                grid = '<div class="wd-ms-empty">名册为空，请先到对应模块录入</div>';
+            } else {
+                options.forEach(function (n) {
+                    var on = selected.indexOf(n) >= 0;
+                    grid += '<div class="wd-ms-item' + (on ? ' on' : '') + '" data-name="' + esc(n) + '"' +
+                        (on ? ' title="本周已选中，如需取消请点「清除」"' : '') + '>' + esc(n) + '</div>';
+                });
+                selected.forEach(function (n) {
+                    if (options.indexOf(n) < 0) {
+                        grid += '<div class="wd-ms-item on" data-name="' + esc(n) + '" title="名册中未找到">' + esc(n) + '</div>';
+                    }
+                });
+            }
+            return '<div class="wd-ms-panel show">' + head + '<div class="wd-ms-grid">' + grid + '</div></div>';
+        }
+
+        // 点击触发框：展开/收起
+        $box.on('click', '.wd-ms-trigger', function (e) {
+            e.stopPropagation();
+            open = !open;
+            renderTrigger();
+        });
+
+        // 点击选项选中（已选中的显示为灰色，不再响应点击；取消请用「清除」）
+        $box.on('click', '.wd-ms-item', function (e) {
+            e.stopPropagation();
+            if ($(this).hasClass('on')) return;
+            var name = $(this).data('name');
+            selected.push(name);
+            if (onChange) onChange(selected.slice());
+            renderTrigger();
+        });
+
+        // 全选 / 清除
+        $box.on('click', '.ms-all', function (e) {
+            e.stopPropagation();
+            selected = options.slice();
+            if (onChange) onChange(selected.slice());
+            renderTrigger();
+        });
+        $box.on('click', '.ms-none', function (e) {
+            e.stopPropagation();
+            selected = [];
+            if (onChange) onChange(selected.slice());
+            renderTrigger();
+        });
+
+        // 点击外部收起
+        $(document).on('mousedown.' + ns, function (e) {
+            if (open && !$box.is(e.target) && $box.has(e.target).length === 0) {
+                open = false;
+                renderTrigger();
+            }
+        });
+
+        renderTrigger();
+    }
+
+    /* ---------- 值周老师 / 值周学生会 多选 ---------- */
+    function renderTeacherMulti() {
+        var picked = (state.rec.teachers || []).slice();
+        var names = activeTeachers().map(function (t) { return t.name || ''; }).filter(Boolean);
+        $('#wdTeacherMulti').off('click');
+        initMultiSelect('#wdTeacherMulti', names, picked, function (arr) {
+            state.rec.teachers = arr;
+            $('#wdTeacherCount').text(arr.length);
+            renderSlotTeacherOptions();
+            persist();
+        }, '点击选择值周老师');
+        $('#wdTeacherCount').text(picked.length);
+    }
+    function renderStudentMulti() {
+        // 值周学生会：已选学生可能是逗号分隔字符串，也可能是数组
+        var picked = [];
+        if (Array.isArray(state.rec.students)) picked = state.rec.students.slice();
+        else if (state.rec.students) picked = String(state.rec.students).split(/[,，、\s]+/).filter(Boolean);
+        $('#wdStudentMulti').off('click');
+        initMultiSelect('#wdStudentMulti', activeStudents(), picked, function (arr) {
+            state.rec.students = arr.slice();
+            $('#wdStudentCount').text(arr.length);
+            persist();
+        }, '点击选择值周学生');
+        $('#wdStudentCount').text(picked.length);
+    }
+
+    /* ---------- 值周巡查时间安排 ---------- */
+    function dutyTeacherOptions(cur, day, period) {
+        // 优先使用已点选的值周老师；未点选则提供全部名册教师
+        var src = (state.rec.teachers && state.rec.teachers.length) ? state.rec.teachers : activeTeachers().map(function (t) { return t.name; });
+        var byName = {};
+        activeTeachers().forEach(function (t) { if (t && t.name) byName[t.name] = t; });
+        var recs = [];
+        src.forEach(function (n) {
+            if (!n) return;
+            recs.push(byName[n] || { name: n });
+        });
+        var opts = SJ.Utils.staffOptionGroups(recs, {
+            value: function (t) { return t.name; },
+            selected: cur || '',
+            placeholder: '选择教师',
+            // 调用课程编排数据：该星期+时段有课的老师标注「（有课）」，便于避开
+            suffix: function (t) { return (day && period && teacherBusyAt(t.name, day, period)) ? '（有课）' : ''; }
+        });
+        var has = !cur || recs.some(function (t) { return t.name === cur; });
+        if (cur && !has) opts += '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>';
+        return opts;
+    }
+    // 行内冲突提示 HTML：直接在该行标出此时段有课的老师，便于就地调整
+    function slotConflictHtml(s) {
+        var names;
+        if (s.teacher === '全体值周教师') names = (state.rec.teachers || []).slice();
+        else names = String(s.teacher || '').split('、').filter(Boolean);
+        var busy = names.filter(function (n) { return teacherBusyAt(n, s.day, s.period); });
+        if (!busy.length) return '';
+        var all = busy.length === names.length;
+        return '<div class="wd-conflict" title="以下老师此时段有课">' + esc(busy.join('、')) +
+            (all ? ' 全部有课' : ' 此时段有课') + '</div>';
+    }
+    function areaDatalist() {
+        var h = '', seen = {};
+        AREAS.concat(dutySettings.areas || []).forEach(function (a) {
+            if (!a || seen[a]) return;
+            seen[a] = true;
+            h += '<option value="' + a + '"></option>';
+        });
+        return h;
+    }
+    function dayOptions(cur) {
+        var h = '';
+        DAYS.forEach(function (d) { h += '<option value="' + d + '"' + (d === cur ? ' selected' : '') + '>' + d + '</option>'; });
+        return h;
+    }
+    function periodDatalist() {
+        var h = '';
+        PERIODS.forEach(function (p) { h += '<option value="' + p + '"></option>'; });
+        return h;
+    }
+
+    function slotRowHtml(s, idx) {
+        return '<tr data-idx="' + idx + '">' +
+            '<td><select class="form-select form-select-sm wd-f-day">' + dayOptions(s.day || '星期一') + '</select></td>' +
+            // 时段支持手动输入（datalist 提供标准建议项）
+            '<td><input type="text" class="form-control form-control-sm wd-f-period" list="wdPeriodList" value="' + esc(s.period || '') + '" placeholder="如：早读"></td>' +
+            '<td><select class="form-select form-select-sm wd-f-teacher">' + dutyTeacherOptions(s.teacher || '', s.day, s.period) + '</select>' + slotConflictHtml(s) + '</td>' +
+            // 值周学生：课间、晚自习等时段通常安排全体值周学生
+            '<td><input type="text" class="form-control form-control-sm wd-f-student" value="' + esc(s.student || '') + '" placeholder="如：全体值周学生"></td>' +
+            // 巡查区域：值周老师巡查全校，不盯特定班级；支持预设选择+手动输入
+            '<td><input type="text" class="form-control form-control-sm wd-f-area" list="wdAreaList" value="' + esc(s.area || s.className || '') + '" placeholder="如：教学楼"></td>' +
+            '<td><input type="text" class="form-control form-control-sm wd-f-note" value="' + esc(s.note || '') + '" placeholder="备注（可空）"></td>' +
+            '<td><button type="button" class="wd-del-row" title="删除该行"><i class="bi bi-trash3"></i></button></td>' +
+        '</tr>';
+    }
+
+    function sortSlots(rec) {
+        rec = rec || state.rec;
+        var di = {};
+        DAYS.forEach(function (d, i) { di[d] = i; });
+        rec.slots.forEach(function (s, i) { s._seq = i; }); // 保持自定义时段的输入顺序
+        // 周末按值守/周小结的实际先后排序，工作日按标准时段顺序；未识别的时段排当天最后
+        function orderOf(s) {
+            var list = (s.day === '星期六' || s.day === '星期日')
+                ? (DAY_EXTRA[s.day] || [])
+                : PERIODS;
+            var i = list.indexOf(s.period);
+            return i >= 0 ? i : 50 + s._seq * 0.01;
+        }
+        rec.slots.sort(function (a, b) {
+            var da = di[a.day] !== undefined ? di[a.day] : 99;
+            var db = di[b.day] !== undefined ? di[b.day] : 99;
+            if (da !== db) return da - db;
+            return orderOf(a) - orderOf(b);
+        });
+    }
+
+    function renderSlots() {
+        if (!state.rec.slots) state.rec.slots = [];
+        sortSlots();
+        var h = '';
+        if (!state.rec.slots.length) {
+            h = '<tr><td colspan="7" class="wd-edit-empty">暂无巡查时间安排，点击上方「添加时段」或「自动生成周一至周日时段」开始编排。</td></tr>';
+        } else {
+            state.rec.slots.forEach(function (s, i) { h += slotRowHtml(s, i); });
+        }
+        $('#wdSlotBody').html(h);
+        refreshConflictMarks();
+    }
+
+    // 行内编辑：值变化即写回并自动保存（不重绘，保留焦点）
+    $('#wdSlotBody').on('change', 'select.wd-f-day, input.wd-f-period', function () {
+        var $tr = $(this).closest('tr');
+        var idx = Number($tr.data('idx'));
+        var s = state.rec.slots[idx];
+        if (!s) return;
+        s.day = $tr.find('.wd-f-day').val();
+        s.period = $.trim($tr.find('.wd-f-period').val());
+        persist();
+        renderSlots(); // 重排顺序
+    });
+    $('#wdSlotBody').on('change', 'select.wd-f-teacher', function () {
+        var $tr = $(this).closest('tr');
+        var idx = Number($tr.data('idx'));
+        var s = state.rec.slots[idx];
+        if (!s) return;
+        s.teacher = $tr.find('.wd-f-teacher').val();
+        // 教师变更后即时刷新「有课冲突」提示
+        var $cell = $tr.find('.wd-f-teacher').closest('td');
+        $cell.find('.wd-conflict').remove();
+        $cell.append(slotConflictHtml(s));
+        persist();
+    });
+    $('#wdSlotBody').on('input', 'input.wd-f-student, input.wd-f-area, input.wd-f-note', function () {
+        var idx = Number($(this).closest('tr').data('idx'));
+        var s = state.rec.slots[idx];
+        if (!s) return;
+        var $tr = $(this).closest('tr');
+        s.student = $.trim($tr.find('.wd-f-student').val());
+        s.area = $.trim($tr.find('.wd-f-area').val());
+        s.note = $tr.find('.wd-f-note').val();
+        persist();
+    });
+    $('#wdSlotBody').on('click', '.wd-del-row', function () {
+        var idx = Number($(this).closest('tr').data('idx'));
+        state.rec.slots.splice(idx, 1);
+        renderSlots();
+        persist();
+    });
+    $('#wdAddSlot').on('click', function () {
+        // 新增时段：先留空，待时段确定后再选人（下拉会标注「⚠ 有课」），避免盲排到有课老师
+        state.rec.slots.push({ day: '星期一', period: '', teacher: '', student: '', area: '', note: '' });
+        renderSlots();
+        persist();
+    });
+
+    /* ==================================================================
+     * 自动编组（按性别搭配，人数不足时协调补齐）
+     * ================================================================== */
+    function teacherGenderOf(name) {
+        for (var i = 0; i < teacherRoster.length; i++) {
+            if (teacherRoster[i].name === name) return normGender(teacherRoster[i].gender);
+        }
+        return '';
+    }
+    // 统计某老师在全部值周时段「有课」的次数（越少越适合当周值周）
+    function teacherDutyScore(name) {
+        var score = 0;
+        DAYS.forEach(function (day) {
+            var ps = (day === '星期六' || day === '星期日')
+                ? (DAY_EXTRA[day] || [])
+                : GEN_PERIODS.filter(function (p) { return !(day === '星期五' && p === '晚自习'); });
+            ps.forEach(function (p) { if (teacherBusyAt(name, day, p)) score++; });
+            if (day !== '星期日' && teacherBusyAt(name, day, '晚收尾')) score++;
+        });
+        return score;
+    }
+    // 值周学生公平选人：按整学期名额缺口选取，并兼顾男女比例
+    function pickWeekPeople(list, total, maleNeed, femaleNeed, weekIdx, scoreFn, counts) {
+        var picked = pickPeopleFair(list, total, maleNeed, femaleNeed, scoreFn, counts, weekIdx);
+        var males = list.filter(function (x) { return normGender(x.gender) === '男'; });
+        var females = list.filter(function (x) { return normGender(x.gender) === '女'; });
+        return {
+            people: picked,
+            shortGender: maleNeed > males.length || femaleNeed > females.length,
+            lack: list.length < total
+        };
+    }
+    // 本学期每位老师已值周次数（用于轮换公平）
+    function teacherDutyCounts(excludeWeek) {
+        var c = {};
+        loadAll().forEach(function (r) {
+            if (r.term !== term) return;
+            if (excludeWeek && Number(r.week) === Number(excludeWeek)) return;
+            (r.teachers || []).forEach(function (n) { c[n] = (c[n] || 0) + 1; });
+        });
+        return c;
+    }
+    // 本学期每位学生已值周次数（用于轮换公平）
+    function studentDutyCounts(excludeWeek) {
+        var c = {};
+        loadAll().forEach(function (r) {
+            if (r.term !== term) return;
+            if (excludeWeek && Number(r.week) === Number(excludeWeek)) return;
+            studentsText(r.students).split(/[、，,\s]+/).forEach(function (n) {
+                n = String(n || '').trim();
+                if (!n || n === '全体值周学生') return;
+                c[n] = (c[n] || 0) + 1;
+            });
+        });
+        return c;
+    }
+    // 本学期每位老师的公平值周名额：总岗位数尽量均分（每人相差不超过 1 次）
+    function fairDutyQuotas(list, perWeek) {
+        var q = {}, n = list.length;
+        if (!n) return q;
+        var slots = TERM_WEEKS * Math.min(Math.max(1, perWeek), n);
+        var base = Math.floor(slots / n), extra = slots - base * n;
+        list.forEach(function (p, i) { q[p.name] = base + (i < extra ? 1 : 0); });
+        return q;
+    }
+    // 公平选人：按「名额缺口」选人，并按各性别剩余缺口分配本周男女名额，
+    // 保证整学期每人总次数相差不超过 1 次；缺口相同时优先选课表冲突少的
+    function pickPeopleFair(list, total, maleNeed, femaleNeed, scoreFn, counts, weekIdx) {
+        counts = counts || {};
+        total = Math.min(total, list.length);
+        if (!total) return [];
+        var quotas = fairDutyQuotas(list, total);
+        function gap(p) { return (quotas[p.name] || 0) - (counts[p.name] || 0); }
+        function scoreOf(p) { return scoreFn ? (scoreFn(p.name) || 0) : 0; }
+        function byGap(a, b) {
+            var ga = gap(a), gb = gap(b);
+            if (ga !== gb) return gb - ga;
+            return scoreOf(a) - scoreOf(b);
+        }
+        // 每周轮换起点，避免缺口相同时总是同几位老师先选
+        var offset = (weekIdx || 0) % list.length;
+        var ordered = list.slice(offset).concat(list.slice(0, offset)).sort(byGap);
+        var males = ordered.filter(function (p) { return normGender(p.gender) === '男'; });
+        var females = ordered.filter(function (p) { return normGender(p.gender) === '女'; });
+        var others = ordered.filter(function (p) { return !normGender(p.gender); });
+        function positiveGap(arr) {
+            return arr.reduce(function (s, p) { return s + Math.max(0, gap(p)); }, 0);
+        }
+        var mGap = positiveGap(males), fGap = positiveGap(females), oGap = positiveGap(others);
+        var allGap = mGap + fGap + oGap;
+        var picked = [], taken = {};
+        function take(pool, n) {
+            for (var i = 0; i < pool.length && n > 0; i++) {
+                if (taken[pool[i].name]) continue;
+                taken[pool[i].name] = 1;
+                picked.push(pool[i]);
+                n--;
+            }
+        }
+        // 设置里明确了男女名额就严格按名额配比（性别优先），否则才退回缺口占比
+        var mWant, fWant;
+        var setM = Math.max(0, Number(maleNeed) || 0), setF = Math.max(0, Number(femaleNeed) || 0);
+        if (setM + setF > 0) {
+            mWant = Math.min(setM, total, males.length);
+            fWant = Math.min(setF, total - mWant, females.length);
+        } else {
+            mWant = allGap > 0 ? Math.round(total * mGap / allGap) : 0;
+            fWant = allGap > 0 ? Math.round(total * fGap / allGap) : 0;
+            mWant = Math.max(0, Math.min(total, mWant));
+            fWant = Math.max(0, Math.min(total - mWant, fWant));
+            if (allGap > 0) {
+                // 只分配有剩余缺口的人，避免把名额给到已排满的老师
+                mWant = Math.min(mWant, males.filter(function (p) { return gap(p) > 0; }).length);
+                fWant = Math.min(fWant, females.filter(function (p) { return gap(p) > 0; }).length);
+                fWant = Math.min(fWant, total - mWant);
+            }
+        }
+        take(males, mWant);
+        take(females, fWant);
+        take(others, total - picked.length);
+        // 某一性别缺口不足时，用全体候选（按缺口从大到小）补足
+        if (picked.length < total) take(ordered, total - picked.length);
+        return picked.slice(0, total);
+    }
+    // 先按男、女交替排序再分组，使每组尽量男女搭配
+    function buildGroups(people, size) {
+        size = Math.max(1, Number(size) || 1);
+        var males = people.filter(function (p) { return normGender(p.gender) === '男'; });
+        var females = people.filter(function (p) { return normGender(p.gender) === '女'; });
+        var others = people.filter(function (p) { return !normGender(p.gender); });
+        var ordered = [], i = 0, max = Math.max(males.length, females.length);
+        while (i < max) {
+            if (males[i]) ordered.push(males[i]);
+            if (females[i]) ordered.push(females[i]);
+            i++;
+        }
+        ordered = ordered.concat(others);
+        var groups = [];
+        if (!ordered.length) return [[]];
+        // 均衡编组：避免 5 人按 2 人一组时出现“2、2、1”这种单人组
+        var groupCount = Math.ceil(ordered.length / size);
+        // 只有“均分后会出现1人组”时才减少组数（5人分2组为3+2，4人分3人为2+2）
+        if (groupCount > 1 && Math.floor(ordered.length / groupCount) < 2) groupCount -= 1;
+        groupCount = Math.max(1, groupCount);
+        var base = Math.floor(ordered.length / groupCount);
+        var rem = ordered.length % groupCount;
+        var idx = 0;
+        for (i = 0; i < groupCount; i++) {
+            var take = base + (i < rem ? 1 : 0);
+            groups.push(ordered.slice(idx, idx + take));
+            idx += take;
+        }
+        return groups.length ? groups : [[]];
+    }
+
+    /* ==================================================================
+     * 值周规则设置：人数/男女比例、编组、全员时段、巡查区域、晚间收尾检查
+     * ================================================================== */
+    var GEN_PERIODS = PERIODS;   // 生成整周/整学期巡查时段使用的标准时段（与 PERIODS 一致，不含上课节次）
+    // 周末值守与周小结流程（周五放学后部分学生留校，周六全天值守；
+    // 周日汇总数据、撰写小结、下午报送、19:30 例会汇报并交接，均在同一日内完成）
+    var DAY_EXTRA = {
+        '星期六': ['上午值守', '午餐', '下午值守', '晚餐', '晚间值守', '晚就寝'],
+        '星期日': ['汇总数据、撰写小结', '报送学校办公室', '19:30周例会汇报、交接']
+    };
+    var ALL_ALWAYS = ['汇总数据、撰写小结', '报送学校办公室', '19:30周例会汇报、交接']; // 固定全员到岗的时段
+    var DAY_NOTES = {
+        '上午值守': '留校学生管理与校园安全巡查',
+        '下午值守': '留校学生管理与校园安全巡查',
+        '晚餐': '留校学生就餐秩序维护',
+        '晚间值守': '留校学生晚自习及校园巡查',
+        '汇总数据、撰写小结': '汇总本周检查记录，撰写值周工作小结',
+        '报送学校办公室': '下午报送本周值周工作小结',
+        '19:30周例会汇报、交接': '汇报本周值周工作，会后与下周值周组交接'
+    };
+    var DAY_AREA = {
+        '上午值守': '校园', '下午值守': '校园', '晚餐': '食堂', '晚间值守': '教学楼',
+        '汇总数据、撰写小结': '—', '报送学校办公室': '—',
+        '19:30周例会汇报、交接': '—'
+    };
+    /* ---------- 标准化岗位职责：每个时段覆盖多个区域，明确“做什么” ---------- */
+    var PERIOD_DUTY = {
+        '早操': {
+            area: '操场、教学楼、各班环境区',
+            note: '提前到操场清点各班出勤与队列纪律，检查班主任到岗；巡查教学楼有无滞留教室学生；抽查环境区卫生'
+        },
+        '早读': {
+            area: '教学楼、办公楼、走廊楼道、厕所',
+            note: '检查各班早读秩序和教师坐班，登记迟到、缺勤；巡查楼道、厕所卫生与照明；劝阻走廊逗留'
+        },
+        '大课间': {
+            area: '教学楼、操场、走廊楼道、厕所',
+            note: '在楼梯口和楼道定点疏导，防止拥挤追逐打闹；检查课间纪律、卫生保洁和公物损坏情况'
+        },
+        '午餐': {
+            area: '食堂、洗漱台、食堂边洗漱台',
+            note: '维持排队就餐秩序，检查文明用餐、光盘行动和餐具归位；巡查食堂周边、洗漱台卫生与浪费现象'
+        },
+        '午休': {
+            area: '教学楼、宿舍楼、校园',
+            note: '检查教室、宿舍午休纪律与静校情况，清点住校生；劝离操场、走廊、宿舍楼后逗留的学生'
+        },
+        '放学': {
+            area: '校门口、教学楼、校外清洁区',
+            note: '校门口疏导交通、维护路队秩序；逐层检查教室门窗、电源关闭；巡查校园清场及校外清洁区'
+        },
+        '晚自习': {
+            area: '教学楼、走廊楼道、厕所',
+            note: '逐班清点晚自习人数，检查教师坐班和课堂纪律；巡查楼道、厕所，处理突发情况并做好记录'
+        },
+        '晚就寝': {
+            area: '宿舍楼、洗漱台、男女沐浴间、宿舍楼后',
+            note: '按班查寝清点人数，检查就寝纪律、安全隐患和卫生；督促按时洗漱、熄灯，巡查宿舍楼后'
+        },
+        '晚收尾': {
+            area: '教学楼、办公楼、舞台室、食堂、洗漱台',
+            note: '逐项关闭各楼水电和门窗，检查厕所、洗漱台有无漏水，确认楼廊灯关闭、无人员滞留后填写收尾记录'
+        },
+        '上午值守': {
+            area: '校园、教学楼、宿舍楼、晾衣处',
+            note: '管理留校学生，巡查教室、宿舍滞留人员；检查校园安全、水电和晾衣处秩序'
+        },
+        '下午值守': {
+            area: '校园、操场、校外清洁区、宿舍楼后',
+            note: '管理留校学生活动，巡查操场、宿舍楼后和校园周边安全；检查环境区保洁情况'
+        },
+        '晚餐': {
+            area: '食堂、洗漱台',
+            note: '维护留校学生就餐秩序，检查文明用餐、餐具归位和食堂周边卫生'
+        },
+        '晚间值守': {
+            area: '教学楼、宿舍楼、走廊楼道',
+            note: '检查留校学生晚自习纪律和安全，巡查楼道、宿舍就寝准备情况'
+        }
+    };
+    // 标准默认值副本：用于判断设置中是否真的改过某项
+    var BASE_PERIOD_DUTY = JSON.parse(JSON.stringify(PERIOD_DUTY));
+    // 应用「设置」中修改过的巡查区域与工作任务
+    function applyPeriodDuty(st) {
+        Object.keys(BASE_PERIOD_DUTY).forEach(function (p) {
+            PERIOD_DUTY[p].area = BASE_PERIOD_DUTY[p].area;
+            PERIOD_DUTY[p].note = BASE_PERIOD_DUTY[p].note;
+        });
+        var pd = (st && st.periodDuty) || {};
+        Object.keys(pd).forEach(function (p) {
+            var d = PERIOD_DUTY[p], v = pd[p] || {};
+            if (!d) return;
+            if (typeof v.area === 'string' && v.area.trim()) d.area = v.area.trim();
+            if (typeof v.note === 'string' && v.note.trim()) d.note = v.note.trim();
+        });
+    }
+    applyPeriodDuty(dutySettings);
+    function openDutySettings() {
+        var st = dutySettings;
+        var tM = activeTeachers().filter(function (t) { return t.gender === '男'; }).length;
+        var tF = activeTeachers().filter(function (t) { return t.gender === '女'; }).length;
+        var sM = 0, sF = 0;
+        activeStudents().forEach(function (n) {
+            if (studentGender[n] === '男') sM++; else if (studentGender[n] === '女') sF++;
+        });
+        var cbs = ['早操', '早读', '大课间', '午餐', '午休', '放学', '晚自习', '晚就寝'].map(function (p) {
+            return '<label class="form-check form-check-inline wd-check-label">' +
+                '<input class="form-check-input wd-set-allp" type="checkbox" value="' + p + '"' +
+                (st.allPeriods.indexOf(p) >= 0 ? ' checked' : '') + '>' +
+                '<span class="form-check-label">' + p + '</span></label>';
+        }).join('');
+        var teacherRows = teacherRoster.map(function (t, idx) {
+            var ex = isTeacherExcluded(t.name);
+            return '<div class="wd-set-teacher">' +
+                '<span class="wd-set-tname" title="' + esc(t.name) + '"><i class="wd-set-no">' + (idx + 1) + '</i>' + esc(t.name) + '</span>' +
+                '<div class="form-check form-switch d-flex align-items-center gap-1 m-0">' +
+                    '<input class="form-check-input m-0 wd-set-exclude" type="checkbox" role="switch" id="wdEx_' + idx + '"' +
+                    ' data-kind="teacher" data-name="' + esc(t.name) + '" data-ex="' + (ex ? '1' : '0') + '"' + (ex ? '' : ' checked') + '>' +
+                    '<label class="form-check-label wd-check-name ' + (ex ? 'text-muted' : 'v-ok fw-semibold') + '" for="wdEx_' + idx + '">' + (ex ? '不值周' : '值周') + '</label>' +
+                '</div>' +
+            '</div>';
+        }).join('') || '<div class="text-muted py-2">暂无教职工数据</div>';
+        var studentRows = studentRoster.map(function (n, idx) {
+            var ex = isStudentExcluded(n);
+            return '<div class="wd-set-teacher">' +
+                '<span class="wd-set-tname" title="' + esc(n) + '"><i class="wd-set-no">' + (idx + 1) + '</i>' + esc(n) + '</span>' +
+                '<div class="form-check form-switch d-flex align-items-center gap-1 m-0">' +
+                    '<input class="form-check-input m-0 wd-set-exclude" type="checkbox" role="switch" id="wdStuEx_' + idx + '"' +
+                    ' data-kind="student" data-name="' + esc(n) + '" data-ex="' + (ex ? '1' : '0') + '"' + (ex ? '' : ' checked') + '>' +
+                    '<label class="form-check-label wd-check-name ' + (ex ? 'text-muted' : 'v-ok fw-semibold') + '" for="wdStuEx_' + idx + '">' + (ex ? '不值周' : '值周') + '</label>' +
+                '</div>' +
+            '</div>';
+        }).join('') || '<div class="text-muted py-2">暂无可参与值周的学生（请在实名名册备注中标注“学生会”）</div>';
+        function listInputs(arr) {
+            return arr.map(function (v, i) {
+                return '<input class="form-control form-control-sm" value="' + esc((i + 1) + '. ' + v) + '" readonly>';
+            }).join('');
+        }
+        var dutyRows = DUTY_PERIOD_ORDER.map(function (p) {
+            var d = PERIOD_DUTY[p] || { area: '', note: '' };
+            return '<div class="row g-2 mb-2 wd-duty-row" data-period="' + esc(p) + '">' +
+                '<div class="col-md-4">' +
+                  '<div class="wd-duty-period">' + esc(p) + '</div>' +
+                  '<input class="form-control form-control-sm wd-duty-area" value="' + esc(d.area) + '" placeholder="巡查区域">' +
+                '</div>' +
+                '<div class="col-md-8">' +
+                  '<textarea class="form-control form-control-sm wd-duty-note" rows="2" placeholder="工作任务">' + esc(d.note) + '</textarea>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+        var html =
+            '<div class="modal fade" id="wdSettingsModal" tabindex="-1" aria-labelledby="wdSettingsTitle">' +
+              '<div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">' +
+                '<div class="modal-content">' +
+                  '<div class="modal-header">' +
+                    '<h5 class="modal-title" id="wdSettingsTitle">值周规则设置</h5>' +
+                    '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>' +
+                  '</div>' +
+                  '<div class="modal-body">' +
+                    '<div class="mb-2 wd-sec-title">一、值周人数与男女比例</div>' +
+                    '<div class="row g-2 mb-2">' +
+                      '<div class="col-md-6">' +
+                        '<div class="d-flex align-items-center gap-2">' +
+                          '<label class="form-label mb-0 wd-set-label">值周老师</label>' +
+                          '<div class="d-flex gap-2 wd-set-inputs">' +
+                            '<input type="number" min="0" class="form-control form-control-sm" id="wdSetTTotal" value="' + st.teacherTotal + '" title="总人数">' +
+                            '<input type="number" min="0" class="form-control form-control-sm" id="wdSetTMale" value="' + st.teacherMale + '" title="男">' +
+                            '<input type="number" min="0" class="form-control form-control-sm" id="wdSetTFemale" value="' + st.teacherFemale + '" title="女">' +
+                          '</div>' +
+                        '</div>' +
+                        '<div class="text-muted wd-hint-indent" id="wdSetTeacherHint">依次为：总人数 / 男 / 女（当前可参与：' +
+                          activeTeachers().length + ' 人，男 ' + tM + '、女 ' + tF + '）</div>' +
+                      '</div>' +
+                      '<div class="col-md-6">' +
+                        '<div class="d-flex align-items-center gap-2">' +
+                          '<label class="form-label mb-0 wd-set-label">值周学生</label>' +
+                          '<div class="d-flex gap-2 wd-set-inputs">' +
+                            '<input type="number" min="0" class="form-control form-control-sm" id="wdSetSTotal" value="' + st.studentTotal + '" title="总人数">' +
+                            '<input type="number" min="0" class="form-control form-control-sm" id="wdSetSMale" value="' + st.studentMale + '" title="男">' +
+                            '<input type="number" min="0" class="form-control form-control-sm" id="wdSetSFemale" value="' + st.studentFemale + '" title="女">' +
+                          '</div>' +
+                        '</div>' +
+                        '<div class="text-muted wd-hint-indent" id="wdSetStudentHint">依次为：总人数 / 男 / 女（可参与：' +
+                          activeStudents().length + ' 人，男 ' + sM + '、女 ' + sF + '）</div>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="mb-2 mt-3 wd-sec-title">二、教职工参与值周名单</div>' +
+                    '<div class="text-muted mb-1 wd-hint" id="wdSetActiveHint"></div>' +
+                    '<div class="wd-set-scroll">' +
+                      '<div class="wd-set-grid">' + teacherRows + '</div>' +
+                    '</div>' +
+                    '<div class="mb-2 mt-3 wd-sec-title">三、学生参与值周名单</div>' +
+                    '<div class="text-muted mb-1 wd-hint" id="wdSetStuActiveHint"></div>' +
+                    '<div class="wd-set-scroll">' +
+                      '<div class="wd-set-grid">' + studentRows + '</div>' +
+                    '</div>' +
+                    '<div class="mb-2 mt-3 wd-sec-title">四、巡查编组</div>' +
+                    '<div class="d-flex align-items-center flex-wrap gap-2 mb-2">' +
+                      '每组 <input type="number" min="1" class="form-control form-control-sm wd-num-input" id="wdSetGTeacher" value="' + st.groupTeacher + '"> 名老师 + ' +
+                      '<input type="number" min="1" class="form-control form-control-sm wd-num-input" id="wdSetGStudent" value="' + st.groupStudent + '"> 名学生' +
+                    '</div>' +
+                    '<div class="mb-1 text-muted wd-hint">全员到岗时段（其余时段按编组轮值）</div>' +
+                    '<div class="mb-2">' + cbs + '</div>' +
+                    '<div class="mb-2 mt-3 wd-sec-title">五、巡查区域与工作任务</div>' +
+                    '<div class="text-muted mb-2 wd-hint">可修改各时段的巡查区域和工作任务，纸面第三点同步更新。</div>' +
+                    '<div id="wdSetDuty">' + dutyRows + '</div>' +
+                    '<div class="mb-2 mt-3 wd-sec-title">六、晚间收尾检查清单（每晚逐项检查）</div>' +
+                    '<div class="wd-set-list" id="wdSetClosing">' + listInputs(st.closing) +
+                      '<button type="button" class="btn btn-outline-primary btn-sm wd-set-add" data-target="wdSetClosing">+ 添加</button>' +
+                    '</div>' +
+                    '<div class="text-muted mt-2 wd-hint">已有项目不可修改，点「+ 添加」可新增一项（新增项可直接编辑，留空保存即忽略）。点「生成全学期」时按以下规则编排：整学期第1~20周逐周编排，每周一至周日逐日安排；老师、学生严格按上方填写的男女人数选人，并按男女交替编组（2 人一组即 1 男 1 女），某性别可用人数不足时按实际人数补齐并提示；编组排时段时优先选该时段全组无课的组，单人有课时由另一人执行；同一性别内按整学期总次数均分轮换（每人相差不超过 1 次）。五天制：周五晚自习起至周日学生已离校，不安排值周学生（表格显示「—」），仅老师值守。巡查区域与工作任务按本页设置执行；课间、就餐、午休等时段全体值周人员到岗；晚间收尾每晚按同一清单逐项检查，不拆分到次日。修改工作任务后，纸面第三点立即生效。</div>' +
+                  '</div>' +
+                  '<div class="modal-footer">' +
+                    '<button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>' +
+                    '<button type="button" class="btn btn-primary btn-sm" id="wdSetOk">确定</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        $('#wdSettingsModal').remove();
+        $('body').append(html);
+        var $m = $('#wdSettingsModal');
+        $m.modal('show');
+        $m.on('hidden.bs.modal', function () { $m.remove(); });
+        function refreshTeacherHint() {
+            var tm = 0, tf = 0, tt = 0, sm = 0, sf = 0, stt = 0;
+            $m.find('.wd-set-exclude').each(function () {
+                if ($(this).attr('data-ex') === '1') return;
+                var name = $(this).attr('data-name');
+                if ($(this).attr('data-kind') === 'student') {
+                    var gs = studentGender[name] || '';
+                    stt++;
+                    if (gs === '男') sm++; else if (gs === '女') sf++;
+                } else {
+                    var g = teacherGenderOf(name);
+                    tt++;
+                    if (g === '男') tm++; else if (g === '女') tf++;
+                }
+            });
+            $m.find('#wdSetActiveHint').text('当前可参与值周：' + tt + ' 人（男 ' + tm + '、女 ' + tf + '）；关闭开关即为「不值周」');
+            $m.find('#wdSetTeacherHint').text('依次为：总人数 / 男 / 女（当前可参与：' + tt + ' 人，男 ' + tm + '、女 ' + tf + '）');
+            $m.find('#wdSetStuActiveHint').text('当前可参与值周：' + stt + ' 人（男 ' + sm + '、女 ' + sf + '）；关闭开关即为「不值周」');
+            $m.find('#wdSetStudentHint').text('依次为：总人数 / 男 / 女（当前可参与：' + stt + ' 人，男 ' + sm + '、女 ' + sf + '）');
+        }
+        $m.on('change', '.wd-set-exclude', function () {
+            var $c = $(this), ex = !this.checked;
+            $c.attr('data-ex', ex ? '1' : '0');
+            $m.find('label[for="' + $c.attr('id') + '"]')
+              .text(ex ? '不值周' : '值周')
+              .toggleClass('text-muted', ex)
+              .toggleClass('v-ok', !ex)
+              .toggleClass('fw-semibold', !ex);
+            refreshTeacherHint();
+        });
+        refreshTeacherHint();
+        $m.on('click', '.wd-set-add', function () {
+            var $inp = $('<input class="form-control form-control-sm" placeholder="输入名称">');
+            $(this).before($inp);
+            $inp.focus();
+        });
+        function readList(id) {
+            var out = [];
+            $m.find('#' + id + ' input').each(function () {
+                // 去掉显示用的序号前缀（如「1. 教学楼」）
+                var v = (this.value || '').replace(/^\s*\d+\s*[.、]\s*/, '').trim();
+                if (v && out.indexOf(v) < 0) out.push(v);
+            });
+            return out;
+        }
+        $m.find('#wdSetOk').on('click', function () {
+            var s = {
+                teacherTotal: parseInt($m.find('#wdSetTTotal').val(), 10) || 0,
+                teacherMale: parseInt($m.find('#wdSetTMale').val(), 10) || 0,
+                teacherFemale: parseInt($m.find('#wdSetTFemale').val(), 10) || 0,
+                studentTotal: parseInt($m.find('#wdSetSTotal').val(), 10) || 0,
+                studentMale: parseInt($m.find('#wdSetSMale').val(), 10) || 0,
+                studentFemale: parseInt($m.find('#wdSetSFemale').val(), 10) || 0,
+                groupTeacher: parseInt($m.find('#wdSetGTeacher').val(), 10) || 1,
+                groupStudent: parseInt($m.find('#wdSetGStudent').val(), 10) || 1,
+                allPeriods: [],
+                areas: st.areas,
+                closing: readList('wdSetClosing'),
+                excludedTeachers: [],
+                excludedStudents: [],
+                periodDuty: {}
+            };
+            $m.find('.wd-duty-row').each(function () {
+                var p = $(this).attr('data-period');
+                var a = ($(this).find('.wd-duty-area').val() || '').trim();
+                var n = ($(this).find('.wd-duty-note').val() || '').trim();
+                var base = BASE_PERIOD_DUTY[p] || {};
+                // 只保存确实改过的字段，避免覆盖晚收尾等动态内容
+                var entry = {};
+                if (a !== base.area) entry.area = a;
+                if (n !== base.note) entry.note = n;
+                if (entry.area !== undefined || entry.note !== undefined) s.periodDuty[p] = entry;
+            });
+            $m.find('.wd-set-allp:checked').each(function () { s.allPeriods.push($(this).val()); });
+            $m.find('.wd-set-exclude').each(function () {
+                if ($(this).attr('data-ex') !== '1') return;
+                if ($(this).attr('data-kind') === 'student') s.excludedStudents.push($(this).attr('data-name'));
+                else s.excludedTeachers.push($(this).attr('data-name'));
+            });
+            if (s.teacherMale + s.teacherFemale !== s.teacherTotal) {
+                SJ.Utils.alert('值周老师：男、女人数之和需等于总人数', 'warning'); return;
+            }
+            if (s.studentMale + s.studentFemale !== s.studentTotal) {
+                SJ.Utils.alert('值周学生：男、女人数之和需等于总人数', 'warning'); return;
+            }
+            if (s.studentTotal > activeStudents().length) {
+                SJ.Utils.alert('实名名册中备注“学生会”的学生只有 ' + activeStudents().length +
+                    ' 人，少于设置的值周学生 ' + s.studentTotal + ' 人。请先在实名名册补充“学生会”备注，或调低总人数。', 'warning');
+                return;
+            }
+            if (!s.areas.length) { SJ.Utils.alert('请至少填写一个巡查区域', 'warning'); return; }
+            SJ.Store.setJSON(SETTINGS_KEY, s);
+            dutySettings = s;
+            applyPeriodDuty(s);
+            renderTeacherMulti();   // 立即按新的「不值周」名单刷新可选教师
+            renderStudentMulti();
+            renderSlots();
+            $m.modal('hide');
+        });
+    }
+    $('#wdSettings').on('click', function () { openDutySettings(); });
+
+    // 统计某周「全组老师都有课」的时段数（不含学生冲突）
+    function weekTeacherConflictCount(st, tPeople, sPeople, weekIdx) {
+        return buildWeekSlots(st, tPeople, sPeople, weekIdx).conflicts.filter(function (c) {
+            return c.indexOf('值周学生') < 0;
+        }).length;
+    }
+    // 自动重排：人数不变，替换本周值周老师人选，尽量把「全组都有课」的时段降到 0
+    function repairWeekTeachers(st, tPeople, sPeople, tList, weekIdx, counts, scoreFn) {
+        counts = counts || {};
+        var quotas = fairDutyQuotas(tList, st.teacherTotal);
+        var best = weekTeacherConflictCount(st, tPeople, sPeople, weekIdx);
+        for (var pass = 0; pass < 1 && best > 0; pass++) {
+            var cross = false, improved = false;
+            for (var i = 0; i < tPeople.length && best > 0; i++) {
+                var taken = {};
+                tPeople.forEach(function (p) { taken[p.name] = 1; });
+                var cands = tList.filter(function (p) {
+                    if (taken[p.name]) return false;
+                    // 只换入本学期名额还没排满的老师，避免换人把整学期次数拉偏
+                    if ((quotas[p.name] || 0) - (counts[p.name] || 0) <= 0) return false;
+                    // 只换同性别，保证每组男女配比不变
+                    return normGender(p.gender) === normGender(tPeople[i].gender);
+                }).sort(function (a, b) {
+                    // 备选也按「值周次数少的优先」排序，避免总是换到同几个人
+                    var ca = counts[a.name] || 0, cb = counts[b.name] || 0;
+                    if (ca !== cb) return ca - cb;
+                    var sa = scoreFn ? (scoreFn(a.name) || 0) : 0;
+                    var sb = scoreFn ? (scoreFn(b.name) || 0) : 0;
+                    return sa - sb;
+                }).slice(0, 30);
+                for (var j = 0; j < cands.length; j++) {
+                    var next = tPeople.slice();
+                    next[i] = cands[j];
+                    var c = weekTeacherConflictCount(st, next, sPeople, weekIdx);
+                    if (c < best) { tPeople = next; best = c; improved = true; }
+                    if (!best) break;
+                }
+            }
+            if (!improved) break;
+        }
+        return tPeople;
+    }
+    // 生成某一周的值周巡查时段（人员编组 + 逐日轮换；调用课程编排数据，优先安排无课编组）
+    // 返回 { slots, conflicts }，conflicts 为「全部编组同时有课、需另做安排」的时段描述
+    function buildWeekSlots(st, tPeople, sPeople, weekIdx) {
+        var tGroups = buildGroups(tPeople, st.groupTeacher);
+        var sGroups = buildGroups(sPeople, st.groupStudent);
+        var allS = '全体值周学生';
+        var slots = [];
+        var conflicts = [];
+        var weekTeacherNames = tPeople.map(function (p) { return p.name; });
+        var weekStudentNames = sPeople.map(function (p) { return p.name; });
+        // 每周起始组别/区域错开，避免整学期每周都一样
+        var gi = (weekIdx * 3) % Math.max(1, tGroups.length);
+        var si = (weekIdx * 2) % Math.max(1, sGroups.length);
+        var ai = (weekIdx * 4) % Math.max(1, st.areas.length);
+        DAYS.forEach(function (day) {
+            // 周五、周六、周日不安排晚自习；周六、周日按值守/周小结流程单独编排
+            var dayPeriods = (day === '星期六' || day === '星期日')
+                ? (DAY_EXTRA[day] || [])
+                : GEN_PERIODS.filter(function (p) { return !(day === '星期五' && p === '晚自习'); });
+            dayPeriods.forEach(function (p) {
+                // 周六按值守流程分组排人，不设全员到岗时段（无需全体教师、全体学生到场）
+                var allDutyPeriod = (st.allPeriods.indexOf(p) >= 0 || ALL_ALWAYS.indexOf(p) >= 0) && day !== '星期六';
+                if (allDutyPeriod) {
+                    // 全员到岗时段：剔除该时段有课的老师，避免排到正在上课的老师
+                    var allPick = allDutyNames(day, p, weekTeacherNames);
+                    var allDuty = PERIOD_DUTY[p];
+                    slots.push({
+                        day: day, period: p, teacher: allPick.teacher, student: allS,
+                        area: allDuty ? allDuty.area : (DAY_AREA[p] || '—'),
+                        note: (allDuty ? allDuty.note + '；' : '') + '全体值周人员到岗，按区域分工落实'
+                    });
+                    if (allPick.conflicts.length) conflicts.push(day + ' ' + p + '（' + allPick.conflicts.join('、') + ' 有课）');
+                } else {
+                    // 优先安排该时段全组无课的编组；两人中一人有课时由另一人单独执行
+                    var pick = pickDutyGroup(tGroups, day, p, gi, weekTeacherNames);
+                    // 值周学生按所在班级课表排人，避开该时段正在上课的学生
+                    var spick = pickStudentGroup(sGroups, day, p, si, st.groupStudent);
+                    var duty = PERIOD_DUTY[p];
+                    gi = pick.idx; si = spick.idx;
+                    slots.push({
+                        day: day, period: p,
+                        teacher: pick.names.join('、'),
+                        student: sPeople.length ? spick.names.join('、') : '',
+                        area: duty ? duty.area : (DAY_AREA[p] || st.areas[ai % st.areas.length]),
+                        note: duty ? duty.note : (DAY_NOTES[p] || '')
+                    });
+                    if (pick.conflicts.length) conflicts.push(day + ' ' + p + '（' + pick.conflicts.join('、') + ' 有课）');
+                    if (spick.conflicts.length) conflicts.push(day + ' ' + p + '（值周学生 ' + spick.conflicts.join('、') + ' 有课）');
+                    gi++; si++; ai++;
+                }
+            });
+            // 晚间收尾：每晚按同一清单逐项检查关闭，不拆分到次日；周日晚交接后本周值周结束
+            if (day === '星期日') return;
+            var pickEnd = pickDutyGroup(tGroups, day, '晚收尾', gi, weekTeacherNames);
+            gi = pickEnd.idx;
+            slots.push({
+                day: day, period: '晚收尾',
+                teacher: pickEnd.names.join('、'),
+                // 晚间收尾由全体值周学生参与
+                student: sPeople.length ? allS : '',
+                area: PERIOD_DUTY['晚收尾'].area,
+                note: PERIOD_DUTY['晚收尾'].note
+            });
+            gi++; ai++;
+        });
+        // 五天制：周五晚自习起（晚自习/晚就寝/晚收尾）至周日，学生已离校，不安排值周学生
+        slots.forEach(function (sl) {
+            var offCampus = (sl.day === '星期六' || sl.day === '星期日' ||
+                (sl.day === '星期五' && (sl.period === '晚自习' || sl.period === '晚就寝' || sl.period === '晚收尾')));
+            if (offCampus) sl.student = '';
+        });
+        return { slots: slots, conflicts: conflicts };
+    }
+
+    /* ---------- 只重排本周：按设置选定本周值周师生，并按课程表排好全部巡查时段 ---------- */
+    function generateCurrentWeek() {
+        var st = dutySettings;
+        var tList = activeTeachers().map(function (t) { return { name: t.name, gender: normGender(t.gender || t.sex || '') }; });
+        var sList = activeStudents().map(function (n) { return { name: n, gender: studentGender[n] || '' }; });
+        if (!tList.length) {
+            SJ.Utils.alert('本学期教职工名册暂无可用教师，请点「设置」检查值周名册', 'warning');
+            return false;
+        }
+        if (sList.length < st.studentTotal) {
+            SJ.Utils.alert('实名名册中备注“学生会”的学生只有 ' + sList.length + ' 人，少于设置的值周学生 ' +
+                st.studentTotal + ' 人。请先在实名名册补充“学生会”备注，或在设置中调低人数。', 'warning');
+            return false;
+        }
+        var wIdx = state.week - 1;
+        var tCounts = teacherDutyCounts(state.week);
+        var sCounts = studentDutyCounts(state.week);
+        var tpPeople = pickPeopleFair(tList, st.teacherTotal, st.teacherMale, st.teacherFemale, teacherDutyScore, tCounts, wIdx);
+        var sp = pickWeekPeople(sList, st.studentTotal, st.studentMale, st.studentFemale, wIdx, studentPickScore, sCounts);
+        // 自动重排：换掉会导致整组有课的老师，避免留下无法落实的时段
+        tpPeople = repairWeekTeachers(st, tpPeople, sp.people, tList, wIdx, tCounts, teacherDutyScore);
+        var built = buildWeekSlots(st, tpPeople, sp.people, wIdx);
+        state.rec.term = term;
+        state.rec.week = state.week;
+        state.rec.teachers = tpPeople.map(function (p) { return p.name; });
+        state.rec.students = sp.people.map(function (p) { return p.name; });
+        state.rec.slots = built.slots;
+        persist(true);
+        renderTeacherMulti();
+        renderStudentMulti();
+        renderSlots();
+        setMode('view');
+        var msg = '第 ' + state.week + ' 周已生成：老师 ' + state.rec.teachers.length + ' 人、学生 ' +
+            state.rec.students.length + ' 人，共 ' + state.rec.slots.length + ' 个时段。';
+        showTip(msg, built.conflicts.length ? 'warn' : 'ok', built.conflicts);
+        return true;
+    }
+    // 页面顶部提示条：生成结果 + 冲突汇总
+    function showTip(msg, kind, conflicts) {
+        var $t = $('#wdTip');
+        $t.removeClass('wd-tip-ok wd-tip-warn').addClass(kind === 'warn' ? 'wd-tip-warn' : 'wd-tip-ok');
+        var h = esc(msg);
+        if (conflicts && conflicts.length) {
+            var brief = conflicts.slice(0, 3).map(function (c) { return c.replace(/（[^）]*）/g, ''); });
+            h += conflicts.length + ' 个时段有老师冲突（' + esc(brief.join('、')) +
+                (conflicts.length > 3 ? ' 等' : '') + '），请点「微调」换人。';
+        }
+        $t.html(h).show();
+    }
+    // 「一键生成」按设置生成整学期第1~20周；「重新自动安排」只重排当前周
+    $('#wdOneClick').on('click', function () {
+        var has = loadAll().some(function (r) { return r.term === term; });
+        if (has) {
+            SJ.Utils.confirm('将重新生成第1~' + TERM_WEEKS + '周整学期值周安排，并覆盖已有的全部周次，是否继续？', function () {
+                generateWeekPlan(dutySettings);
+            });
+            return;
+        }
+        generateWeekPlan(dutySettings);
+    });
+    $('#wdRegen').on('click', function () {
+        if (weekHasData()) {
+            SJ.Utils.confirm('将重新生成本周安排，并覆盖现有的值周老师和巡查时段，是否继续？', function () {
+                generateCurrentWeek();
+            });
+            return;
+        }
+        generateCurrentWeek();
+    });
+
+    // 依据设置生成整学期（第1~20周）值周安排，人员按周轮换
+    function generateWeekPlan(st) {
+        var tList = activeTeachers().map(function (t) { return { name: t.name, gender: normGender(t.gender || t.sex || '') }; });
+        var sList = activeStudents().map(function (n) { return { name: n, gender: studentGender[n] || '' }; });
+        if (!tList.length) {
+            SJ.Utils.alert('本学期教职工名册暂无可用教师，无法生成安排', 'danger');
+            return false;
+        }
+        if (sList.length < st.studentTotal) {
+            SJ.Utils.alert('实名名册中备注“学生会”的学生只有 ' + sList.length + ' 人，少于设置的值周学生 ' +
+                st.studentTotal + ' 人。请先在实名名册补充“学生会”备注，或在设置中调低人数。', 'warning');
+            return false;
+        }
+        var all = loadAll();
+        // 整学期 1~20 周全部重新生成，历史已值周次数不再作为基数，
+        // 否则反复生成会把旧的不均衡结果叠加进来，导致次数越来越偏
+        var tCounts = {};
+        var sCounts = {};
+        var planConflicts = [];   // 整学期内「值周老师同时有课、需另做安排」的时段汇总
+        for (var w = 1; w <= TERM_WEEKS; w++) {
+            var tpPeople = pickPeopleFair(tList, st.teacherTotal, st.teacherMale, st.teacherFemale, teacherDutyScore, tCounts, w - 1);
+            var sp = pickWeekPeople(sList, st.studentTotal, st.studentMale, st.studentFemale, w - 1, studentPickScore, sCounts);
+            // 自动重排：换掉会导致整组有课的老师
+            tpPeople = repairWeekTeachers(st, tpPeople, sp.people, tList, w - 1, tCounts, teacherDutyScore);
+            tpPeople.forEach(function (p) { tCounts[p.name] = (tCounts[p.name] || 0) + 1; });
+            sp.people.forEach(function (p) { sCounts[p.name] = (sCounts[p.name] || 0) + 1; });
+            var rec = null;
+            for (var i = 0; i < all.length; i++) {
+                if (all[i].term === term && Number(all[i].week) === w) { rec = all[i]; break; }
+            }
+            if (!rec) { rec = blankRec(w); all.push(rec); }
+            rec.term = term;
+            rec.week = w;
+            rec.teachers = tpPeople.map(function (p) { return p.name; });
+            rec.students = sp.people.map(function (p) { return p.name; });
+            var built = buildWeekSlots(st, tpPeople, sp.people, w - 1);
+            rec.slots = built.slots;
+            if (built.conflicts.length) planConflicts.push('第' + w + '周：' + built.conflicts.join('；'));
+            rec.updatedAt = Date.now();
+        }
+        saveAll(all);
+
+        state.rec = loadRec(state.week);
+        renderTeacherMulti();
+        renderStudentMulti();
+        renderSlots();
+        setMode('view');                     // 生成后展示当前周信息表
+
+        var msg = '已生成第1~' + TERM_WEEKS + '周安排：老师 ' + st.teacherTotal + ' 人、学生 ' + st.studentTotal + ' 人。';
+        if (planConflicts.length) {
+            var cw = planConflicts.map(function (x) { return (x.match(/^第\d+周/) || [''])[0]; });
+            var shown = cw.slice(0, 6).join('、') + (cw.length > 6 ? ' 等' : '');
+            msg += planConflicts.length + ' 周有老师上课冲突（' + shown + '），请到对应周点「微调」。';
+        } else {
+            msg += '未发现课程冲突。';
+        }
+        SJ.Utils.alert(msg, planConflicts.length ? 'warning' : 'success');
+        return true;
+    }
+
+    // 值周老师变化时，联动刷新所有教师下拉框选项（保留已选值，并按各行星期+时段标注「有课」）
+    function renderSlotTeacherOptions() {
+        $('#wdSlotBody tr').each(function () {
+            var $tr = $(this);
+            var idx = Number($tr.data('idx'));
+            var s = state.rec.slots[idx];
+            if (!s) return;
+            $tr.find('.wd-f-teacher').html(dutyTeacherOptions(s.teacher || '', s.day, s.period));
+            var $cell = $tr.find('.wd-f-teacher').closest('td');
+            $cell.find('.wd-conflict').remove();
+            $cell.append(slotConflictHtml(s));
+        });
+    }
+
+    /* ==================================================================
+     * 导出 Word（docx.js，A3 公文排版，文件头图片在预览与导出中同步显示）
+     * ================================================================== */
+    // 构建单周值周安排的 Word 内容块（文件头→标题→人员表→巡查表→工作任务→工作要求→落款公章）
+    function buildWeekChildren(rec, weekNum) {
+        var D = docx;
+        var SONG = '宋体', HEI = '黑体';
+        var C = D.AlignmentType.CENTER, L = D.AlignmentType.LEFT;
+        function run(text, font, size, bold) {
+            var o = { text: text, font: font, size: size };
+            if (bold) o.bold = true;
+            return new D.TextRun(o);
+        }
+        function sectionHeading(text, size) {
+            return new D.Paragraph({
+                alignment: L, spacing: { before: 160, after: 100 }, indent: { left: 560 },
+                children: [run(text, HEI, size || 32, true)]
+            });
+        }
+        var children = [];
+        var headRun = null;
+        if (window.SJ_LETTERHEAD_B64 && D.ImageRun) {
+            try {
+                var bin = atob(window.SJ_LETTERHEAD_B64);
+                var bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                headRun = new D.ImageRun({ data: bytes, type: 'png', transformation: { width: 673, height: 141 } });
+            } catch (e) { headRun = null; }
+        }
+        if (headRun) children.push(new D.Paragraph({ alignment: C, spacing: { before: 0, after: 240 }, children: [headRun] }));
+        children.push(new D.Paragraph({ alignment: C, spacing: { after: 160 },
+            children: [run('第' + weekNum + '周值周工作安排', HEI, 44, true)] }));
+        children.push(new D.Paragraph({ alignment: C, spacing: { after: 120 },
+            children: [run(term + '　' + weekRangeText(weekNum), '仿宋', 36)] }));
+        var bd = { style: D.BorderStyle.SINGLE, size: 6, color: '000000' };
+        var borders = { top: bd, bottom: bd, left: bd, right: bd, insideHorizontal: bd, insideVertical: bd };
+        var dataRows = [['星期', '时段', '值日教师', '值周学生', '巡查区域']];
+        if (rec.slots && rec.slots.length) {
+            sortSlots(rec);
+            rec.slots.forEach(function (s) {
+                dataRows.push([s.day || '', s.period || '', s.teacher || '—', s.student || '—', s.area || s.className || '']);
+            });
+        }
+        if (dataRows.length > 1) {
+            var merged = [dataRows[0]];
+            var nArea = function (x) { return (!x || x === '—' || x === '-') ? '' : x; };
+            for (var ri = 1; ri < dataRows.length; ri++) {
+                var cur = dataRows[ri].slice();
+                var prev = merged[merged.length - 1];
+                if (prev && prev[0] === cur[0] && prev[2] === cur[2] && prev[3] === cur[3] && nArea(prev[4]) === nArea(cur[4])) {
+                    if (prev[1].indexOf(cur[1]) < 0) prev[1] += '、' + cur[1];
+                } else { merged.push(cur); }
+            }
+            dataRows = merged;
+        }
+        var PAGE_W = 15138, COLS = [1100, 3300, 2600, 2500, 5638], TOTAL = PAGE_W;
+        function tcell(text, opts) {
+            opts = opts || {};
+            return new D.TableCell({
+                width: { size: opts.width || TOTAL, type: D.WidthType.DXA },
+                columnSpan: opts.colSpan || 1, verticalAlign: D.VerticalAlign.CENTER,
+                margins: { top: 60, bottom: 60, left: 100, right: 100 },
+                children: String(text == null ? '' : text).split('\n').map(function (line) {
+                    return new D.Paragraph({ alignment: opts.align || C, spacing: { line: 300 },
+                        children: [run(line, opts.font || SONG, opts.size || 30, opts.bold)] });
+                })
+            });
+        }
+        var teacherText = (rec.teachers && rec.teachers.length) ? rec.teachers.join('、') : '（未安排）';
+        var studentText = studentsText(rec.students) || '（未填写）';
+        children.push(sectionHeading('一、值周人员'));
+        children.push(new D.Table({
+            width: { size: TOTAL, type: D.WidthType.DXA },
+            layout: D.TableLayoutType && D.TableLayoutType.FIXED,
+            columnWidths: [2091, TOTAL - 2091], borders: borders,
+            rows: [
+                new D.TableRow({ children: [ tcell('值周老师', { width: 2091, bold: true, font: HEI, size: 32 }),
+                    tcell(teacherText, { width: TOTAL - 2091, align: L, size: 32 }) ] }),
+                new D.TableRow({ children: [ tcell('值周学生会', { width: 2091, bold: true, font: HEI, size: 32 }),
+                    tcell(studentText, { width: TOTAL - 2091, align: L, size: 32 }) ] })
+            ]
+        }));
+        children.push(new D.Paragraph({ spacing: { after: 120 }, children: [] }));
+        children.push(sectionHeading('二、值周巡查安排'));
+        var bodyRows = dataRows.map(function (r, ri) {
+            var isHead = ri === 0;
+            return new D.TableRow({ children: r.map(function (v, ci) {
+                var o = { width: COLS[ci], align: (ci === 4 && !isHead) ? L : C, size: isHead ? 32 : 30 };
+                if (isHead) { o.bold = true; o.font = HEI; }
+                if (!isHead && ci === 4 && !v) v = '—';
+                return tcell(v, o);
+            }) });
+        });
+        if (!rec.slots || !rec.slots.length) bodyRows.push(new D.TableRow({ children: [ tcell('（本周暂未安排巡查时间）', { colSpan: 5, width: TOTAL }) ] }));
+        children.push(new D.Table({
+            width: { size: TOTAL, type: D.WidthType.DXA },
+            layout: D.TableLayoutType && D.TableLayoutType.FIXED,
+            columnWidths: COLS, borders: borders, rows: bodyRows
+        }));
+        children.push(sectionHeading('三、巡查区域与工作任务'));
+        areaDutyItems().forEach(function (t, i) {
+            children.push(new D.Paragraph({ alignment: D.AlignmentType.JUSTIFIED,
+                spacing: { line: 480, lineRule: 'exact' }, indent: { firstLine: 600 },
+                children: [run((i + 1) + '. ' + t, SONG, 30)] }));
+        });
+        children.push(sectionHeading('四、值周工作要求'));
+        requirementItems().forEach(function (t, i) {
+            children.push(new D.Paragraph({ alignment: D.AlignmentType.JUSTIFIED,
+                spacing: { line: 480, lineRule: 'exact' }, indent: { firstLine: 600 },
+                children: [run((i + 1) + '. ' + t, SONG, 30)] }));
+        });
+        var now = new Date();
+        var dateText = now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日';
+        var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '榮玲康胶队中小学';
+        var F_BODY = { ascii: 'Times New Roman', eastAsia: '仿宋', hAnsi: 'Times New Roman', cs: 'Times New Roman' };
+        var signLines = [schoolName, '政教处', dateText];
+        var twipsOf = function (t) { return String(t).split('').reduce(function (n, ch2) { return n + (/[\x00-\xff]/.test(ch2) ? 160 : 320); }, 0); };
+        var maxSignW = 0; signLines.forEach(function (t) { maxSignW = Math.max(maxSignW, twipsOf(t)); });
+        var signLeft = Math.max(0, PAGE_W - 2560 - maxSignW);
+        var DA = window.SJ_DOC_ASSETS || {};
+        var sealRun = null;
+        if (DA.sealBlue && DA.sealBlue.b64 && D.ImageRun) {
+            try {
+                var sbin = atob(DA.sealBlue.b64), sbytes = new Uint8Array(sbin.length);
+                for (var si2 = 0; si2 < sbin.length; si2++) sbytes[si2] = sbin.charCodeAt(si2);
+                sealRun = new D.ImageRun({ data: sbytes, type: 'png', transformation: { width: 128, height: 128 },
+                    floating: {
+                        horizontalPosition: { relative: 'column', offset: Math.round(signLeft + maxSignW / 2 + 320) * 635 },
+                        verticalPosition: { relative: 'paragraph', offset: Math.round(560 + (signLines.length * 560) / 2 - 960) * 635 },
+                        behindDocument: false, allowOverlap: true
+                    } });
+            } catch (e) { sealRun = null; }
+        }
+        if (sealRun) children.push(new D.Paragraph({ spacing: { line: 560, lineRule: 'exact' }, children: [sealRun] }));
+        else children.push(new D.Paragraph({ spacing: { line: 560, lineRule: 'exact' }, children: [] }));
+        signLines.forEach(function (t) {
+            children.push(new D.Paragraph({ alignment: C, spacing: { line: 560, lineRule: 'exact', before: 0, after: 0 },
+                indent: { left: signLeft }, children: [run(t, F_BODY, 32, true)] }));
+        });
+        return children;
+    }
+    function pageProps() { return { page: { size: { width: 16838, height: 23811 }, margin: { top: 907, right: 850, bottom: 907, left: 850 } } }; }
+    function saveWordDoc(doc, fileName) {
+        docx.Packer.toBlob(doc).then(function (blob) {
+            return SJ.FileSaver.save(blob, fileName).then(function (ok) {
+                if (!ok) SJ.Utils.alert('导出未完成，请重试', 'warning');
+            });
+        }).catch(function (e) { console.error(e); SJ.Utils.alert('Word生成失败，请重试', 'danger'); });
+    }
+    function termFileName(suffix) {
+        var tm = /^(\d{4}-\d{4})(?:学年)?(第[一二]学期)$/.exec(term || '');
+        var base = tm ? (tm[1] + '学年' + tm[2]) : (term || '');
+        return (base + suffix).replace(/[:\\\/\?\*\[\]]/g, '_');
+    }
+    // 导出全学期值周安排（每周一个独立 Word，打包为 zip 下载）
+    function exportWordAll() {
+        if (typeof docx === 'undefined') { SJ.Utils.alert('Word组件未加载，请检查网络后重试', 'danger'); return; }
+        if (typeof JSZip === 'undefined') { SJ.Utils.alert('打包组件未加载，请刷新重试', 'danger'); return; }
+        persist(true);
+        var rows = loadAll().filter(function (r) {
+            return r.term === term && (((r.teachers || []).length) || (r.slots || []).length);
+        }).sort(function (a, b) { return Number(a.week) - Number(b.week); });
+        if (!rows.length) { SJ.Utils.alert('本学期暂无值周安排，请先点「生成全学期」', 'warning'); return; }
+        var D = docx;
+        SJ.Utils.alert('正在生成 ' + rows.length + ' 个 Word 文档，请稍候…', 'info');
+        var zip = new JSZip();
+        var promises = rows.map(function (r) {
+            var w = Number(r.week);
+            var doc = new D.Document({
+                styles: { default: { document: { run: { font: '仿宋', size: 24 } } } },
+                sections: [{ properties: pageProps(), children: buildWeekChildren(r, w) }]
+            });
+            return D.Packer.toBlob(doc).then(function (blob) {
+                var name = termFileName('第' + w + '周值周工作安排.docx');
+                zip.file(name, blob);
+            });
+        });
+        Promise.all(promises).then(function () {
+            return zip.generateAsync({ type: 'blob' });
+        }).then(function (blob) {
+            return SJ.FileSaver.save(blob, termFileName('值周工作安排（全学期）.zip')).then(function (ok) {
+                if (ok) SJ.Utils.alert('已导出 ' + rows.length + ' 个周次 Word', 'success');
+            });
+        }).catch(function (e) {
+            console.error(e);
+            SJ.Utils.alert('打包失败，请重试', 'danger');
+        });
+    }
+
+    function exportWord() {
+        if (!weekHasData()) { SJ.Utils.alert('暂无数据，无法导出或清除', 'warning'); return; }
+        if (typeof docx === 'undefined') { SJ.Utils.alert('Word组件未加载，请检查网络后重试', 'danger'); return; }
+        persist(true);
+        var rec = state.rec;
+        if ((!rec.teachers || !rec.teachers.length) && !rec.slots.length) {
+            SJ.Utils.alert('本周暂无值周安排内容，请先点选值周老师或添加巡查时间', 'warning');
+            return;
+        }
+        var D = docx;
+        var doc = new D.Document({
+            styles: { default: { document: { run: { font: '仿宋', size: 24 } } } },
+            sections: [{ properties: pageProps(), children: buildWeekChildren(rec, state.week) }]
+        });
+        saveWordDoc(doc, termFileName('第' + state.week + '周值周工作安排.docx'));
+    }
+    $('#wdExportWord').on('click', function () { exportWord(); });
+
+    /* ---------- 下载全学期值周安排（Word，每周一节/一页） ---------- */
+    $('#wdExportTerm').on('click', function () { exportWordAll(); });
+
+    /* ==================================================================
+     * 下载模板：全学期值周编排（第1~20周），周次/日期预填，值周学生留5列填写；
+     * 值周老师由「自动安排」结合课程表生成，不进模板。
+     * 样式与全系统统一：标题等线20号深红加粗居中、表头等线14号加粗浅蓝底细黑边、
+     * 数据等线14号细黑边、落款（部门主管/核实人员签字+校名+日期）、
+     * A4横向按宽缩放、冻结前两行。
+     * ================================================================== */
+    $('#wdTemplate').on('click', function () {
+        if (!window.XLSX || !window.ExcelExport) { SJ.Utils.alert('导出库未加载，请刷新'); return; }
+        var X = window.XLSX;
+        var sCols = 5;   // 值周学生固定 5 个填写列（值周老师由「自动安排」结合课程表生成，不进模板）
+        var COLS = 2 + sCols;
+        // 表头：值周学生横向合并 5 个填写列
+        var headers = ['周次', '日期', '值周学生'];
+        for (var j = 1; j < sCols; j++) headers.push('');
+        var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '榮玲康胶队中小学';
+        try {
+            var aoa = [[ExcelExport.buildExportTitle(term, '值周编排模板')], headers];
+            for (var w = 1; w <= TERM_WEEKS; w++) {
+                var row = [w, weekRangeText(w)];
+                for (var k = 0; k < sCols; k++) row.push('');
+                aoa.push(row);
+            }
+            // 落款：空行 → 部门主管签字/核实人员签字 → 校名 → 日期
+            var foot = ExcelExport.appendFooterRows(aoa, COLS, schoolName);
+            var ws = X.utils.aoa_to_sheet(aoa);
+            ws['!merges'] = [
+                { s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } },
+                { s: { r: 1, c: 2 }, e: { r: 1, c: 2 + sCols - 1 } }
+            ].concat(foot.merges);
+            // 列宽按内容自适应（不含落款长文本行），人员列至少 14 宽便于填写姓名
+            ws['!cols'] = ExcelExport.autoColWidths(aoa, 1, TERM_WEEKS + 2);
+            for (var c = 2; c < COLS; c++) {
+                if (ws['!cols'][c] && ws['!cols'][c].wch < 14) ws['!cols'][c].wch = 14;
+            }
+            // 统一样式：数据列全部居中（本表无备注类长文本列）
+            ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { leftAlignCols: [] });
+            var wb = X.utils.book_new();
+            X.utils.book_append_sheet(wb, ws, '值周编排模板');
+            var wbout = X.write(wb, { bookType: 'xlsx', type: 'array' });
+            SJ.FileSaver.save(new Blob([wbout], { type: 'application/octet-stream' }),
+                ExcelExport.makeFileName(term, '值周编排', '模板'));
+        } catch (e) {
+            SJ.Utils.alert('生成模板失败：' + (e && e.message ? e.message : e));
+        }
+    });
+
+    /* ==================================================================
+     * 导入Excel：只读取模板中的值周学生（周次 | 日期 | 值周学生×5），按周次写入
+     * 全学期编排；值周老师由「自动安排」结合课程表生成，不从 Excel 读取；
+     * 学生整行留空的周不改动已有数据
+     * ================================================================== */
+    $('#wdImport').on('click', function () { $('#wdImportFile').val('').click(); });
+    $('#wdImportFile').on('change', function () {
+        var file = this.files[0];
+        if (!file) return;
+        if (!window.XLSX) { SJ.Utils.alert('导入库未加载，请刷新'); return; }
+        var reader = new FileReader();
+        reader.onerror = function () { try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e) { alert('文件读取失败，请重试'); } };
+        reader.onload = function (e) {
+            try {
+                var wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                var ws = wb.Sheets[wb.SheetNames[0]];
+                var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                // 定位表头行（含「周次」单元格的那一行，其上是合并标题行）
+                var hIdx = -1;
+                for (var i = 0; i < aoa.length && i < 5; i++) {
+                    var cells = aoa[i] || [];
+                    for (var ci = 0; ci < cells.length; ci++) {
+                        if (String(cells[ci] || '').replace(/\s/g, '') === '周次') { hIdx = i; break; }
+                    }
+                    if (hIdx >= 0) break;
+                }
+                if (hIdx < 0) {
+                    SJ.Utils.alert('未找到表头（周次/日期/值周老师/值周学生），请使用本页下载的模板填写', 'warning');
+                    return;
+                }
+                // 按表头文字动态定位列（合并单元格仅首格有文字），模板增删列后仍能正确读取
+                var head = (aoa[hIdx] || []).map(function (v) { return String(v || '').replace(/\s/g, ''); });
+                function colOf(name, from) {
+                    var cc;
+                    for (cc = from || 0; cc < head.length; cc++) { if (head[cc] === name) return cc; }
+                    // 兼容「值周老师1」等带序号的写法
+                    for (cc = from || 0; cc < head.length; cc++) { if (head[cc] && head[cc].indexOf(name) === 0) return cc; }
+                    return -1;
+                }
+                // 某列组到下一个「非本组」表头为止（同组带序号的表头如「值周老师2」仍属本组）
+                function groupEnd(start) {
+                    var base = String(head[start] || '').replace(/[0-9０-９]+$/, '');
+                    for (var cc = start + 1; cc < head.length; cc++) {
+                        if (head[cc] && (!base || head[cc].indexOf(base) !== 0)) return cc;
+                    }
+                    return head.length;
+                }
+                var cWeek = colOf('周次'); if (cWeek < 0) cWeek = 0;
+                // 只导入值周学生；值周老师由「自动安排」结合课程表生成，不从 Excel 读取
+                var cStudent = colOf('值周学生');
+                if (cStudent < 0) {
+                    SJ.Utils.alert('模板中未找到「值周学生」列，请使用本页下载的模板填写', 'warning');
+                    return;
+                }
+                var cStudentEnd = groupEnd(cStudent);
+                var all = loadAll();
+                var okCount = 0, skipCount = 0;
+                for (var r = hIdx + 1; r < aoa.length; r++) {
+                    var row = aoa[r] || [];
+                    // 周次兼容「1」「第1周」等写法：提取其中的数字
+                    var wm = String(row[cWeek] == null ? '' : row[cWeek]).match(/\d{1,2}/);
+                    var w = wm ? parseInt(wm[0], 10) : NaN;
+                    if (!w || w < 1 || w > TERM_WEEKS) continue;   // 落款等无效行跳过
+                    var students = [];
+                    for (var c2 = cStudent; c2 < cStudentEnd; c2++) { var sv = $.trim(String(row[c2] || '')); if (sv) students.push(sv); }
+                    if (!students.length) { skipCount++; continue; }  // 学生留空的周不改动
+                    var idx = -1;
+                    for (var i2 = 0; i2 < all.length; i2++) {
+                        if (all[i2].term === term && Number(all[i2].week) === w) { idx = i2; break; }
+                    }
+                    var rec = idx >= 0 ? all[idx] : blankRec(w);
+                    rec.students = students;                       // 仅覆盖该周值周学生会，老师名单保留原样
+                    rec.term = term; rec.week = w; rec.updatedAt = Date.now();
+                    if (idx >= 0) all[idx] = rec; else all.push(rec);
+                    okCount++;
+                }
+                if (!okCount) { SJ.Utils.alert('Excel 中没有可导入的值周学生（各周均留空）', 'warning'); return; }
+                saveAll(all);
+                state.rec = loadRec(state.week);                   // 同步当前周信息表
+                renderView();
+                SJ.Utils.alert('导入完成：已写入 ' + okCount + ' 周' +
+                    (skipCount ? '，跳过留空 ' + skipCount + ' 周' : ''), 'success');
+            } catch (err) {
+                SJ.Utils.alert('导入失败：' + (err && err.message ? err.message : err));
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    });
+
+    /* ---------- 初始化 ---------- */
+    if (!term) {
+        $('#wdTip').text('尚未设置当前学期，请先在页面右上角选择学年学期。').show();
+    } else if (!teacherRoster.length) {
+        $('#wdTip').text('本学期教职工名册暂无可用教师，请先到「办公室 · 教职工名册」录入后再来安排值周。').show();
+    } else if (!studentRoster.length) {
+        $('#wdTip').text('实名名册中暂无备注“学生会”的学生，值周学生将无法安排；请到「学生 · 实名名册」备注列标注“学生会”。').show();
+    }
+    refreshWeekUi();
+    renderTeacherMulti();
+    renderStudentMulti();
+    renderSlots();
+    renderView();
+    setMode('view'); // 默认信息表模式：直接展示本周值周信息（随日期自动更新）
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>
+
+
+

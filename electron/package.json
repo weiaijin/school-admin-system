@@ -1,0 +1,16 @@
+{
+    "name": "school-records-electron",
+    "version": "1.0.0",
+    "description": "榮玲康胶队中小学管理系统 - Electron 桌面端打包配置",
+    "main": "electron/main.js",
+    "scripts": {
+        "start": "electron electron/main.js",
+        "pack": "electron-builder --config electron-builder.json --dir",
+        "dist": "electron-builder --config electron-builder.json"
+    },
+    "devDependencies": {
+        "electron": "^28.0.0",
+        "@electron/remote": "^2.1.2",
+        "electron-builder": "^24.9.1"
+    }
+}

@@ -1,0 +1,2228 @@
+<!--
+ * ===================================================================
+ * meal-finance-management.html  伙食费收支管理 *
+ * 按月统计伙食费收支情况：
+ *   本月总来款= 伙食费收缴每月总额（从 meal-fee-management.html 已缴金额聚合）
+ *               + 开学首月（9月/3月）学杂费管理「报名费」已缴金额
+ *               + 其他来款（本页手动登记）
+ *   本月总支出= 当月各笔支出之和
+ *   本月结余   = 本月总来款- 本月总支出 *
+ * 数据模型） *   sj_meal_fin_income   其他来款记录 { id, term, month, date, project, amount, remark, createdAt, updatedAt }
+ *   sj_meal_fin_expense  支出记录    { id, term, month, date, project, amount, remark, createdAt, updatedAt }
+ *   伙食费收缴总额不单独落库，直接从sj_meal_fees 按term+month 聚合 paidAmount 得到
+ *
+ *   月份口径与伙食费收缴页一致：第一学期 9/10/11/12/1月，第二学期 3/4/5/6/7月
+ * 假期收支集中到开学当月记账：第一学期 7/8月（暑假）日期计入9月，第二学期 1/2月（寒假）日期计入3月；
+ * 真实日期保留，仅记账月份归到开学当月（列表中以「假期」标记区分）。 *
+ * 操作：新增编辑/删除来款或支出；导出当月收支明细 Excel（校名标题+来款行支出表结余） * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>伙食费收支 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        .mfin-month-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+        .mfin-month-tabs .lbl { font-size: var(--ds-fs-sm); color: var(--ds-text-2); font-weight: 700; }
+        .mfin-filter-kw { height: 31px; }
+        .mfin-empty-row td { text-align: center !important; color: var(--ds-text-3); padding: 18px 8px !important; font-size: var(--ds-fs-sm); }
+        /* 表头跟随内容的居中口径：整表居中，操作列靠左（按钮从左边起排） */
+        /* 列宽改用固定像素：日期列必须容得下「日期输入框 + 假期徽标」，否则 table-layout:fixed 会把日期列压窄，
+           溢出内容被 data-table 的 text-overflow:ellipsis 截成「…」（假期徽标就变成日期旁的点点点）。
+           窄窗口不再压碎各列，改为表格保底宽度 + 外层容器横向滚动 */
+        .mfin-table { width: 100%; min-width: 1020px; table-layout: fixed; }
+        .mfin-table > thead > tr > th { text-align: center !important; }
+        .mfin-table > thead > tr > th:nth-child(1), .mfin-table > tbody > tr > td:nth-child(1) { width: 56px; }
+        .mfin-table > thead > tr > th:nth-child(2), .mfin-table > tbody > tr > td:nth-child(2) { width: 196px; }
+        .mfin-table > thead > tr > th:nth-child(3), .mfin-table > tbody > tr > td:nth-child(3) { width: 160px; }
+        .mfin-table > thead > tr > th:nth-child(4), .mfin-table > tbody > tr > td:nth-child(4) { width: 136px; }
+        .mfin-table > thead > tr > th:nth-child(5), .mfin-table > tbody > tr > td:nth-child(5) { width: auto; }
+        .mfin-table > thead > tr > th:nth-child(6), .mfin-table > tbody > tr > td:nth-child(6) { width: 180px; }
+        .mfin-table > thead > tr > th:last-child,
+        .mfin-table > tbody > tr > td:last-child { width: 132px; min-width: 132px; max-width: 132px; }
+        .mfin-table > tbody > tr > td.cell-actions { text-align: left !important; min-width: 0 !important; padding-left: 6px; }
+        .mfin-table .col-date { white-space: nowrap; }
+        .mfin-table .col-project { text-align: center; }
+        .mfin-table .col-item { text-align: center; }
+        .mfin-table .col-remark { text-align: center; font-size: var(--ds-fs-xs); color: var(--ds-text-3); }
+        .mfin-table .col-amount { font-weight: 700; white-space: nowrap; }
+        .mfin-sys-tag {
+            display: inline-block; margin-left: 4px; font-size: var(--ds-fs-xs); line-height: 16px;
+            color: var(--ds-accent); background: color-mix(in srgb, var(--ds-accent) 16%, transparent);
+            border: 1px solid color-mix(in srgb, var(--ds-accent) 35%, transparent); border-radius: 8px; padding: 0 6px;
+        }
+        /* 来款一般条目少，按内容自适应高度；剩余空间全部留给支出，避免空表撑半屏把支出压扁 */
+        .mfin-section { margin-bottom: 14px; background: var(--ds-bg-elev-1); border: 1px solid var(--ds-line); border-radius: var(--ds-r-3); overflow: clip;
+            display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; max-height: 46%; }
+        .mfin-section[data-kind="expense"] { flex: 1 1 auto; max-height: none; }
+        .mfin-section-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 16px; background: var(--ds-bg-elev-2); border-bottom: 1px solid var(--ds-line);
+            position: sticky; top: 0; z-index: 3;
+        }
+        .mfin-section-head h4 { margin: 0; font-size: var(--ds-fs-md); font-weight: 600; color: var(--ds-text); display: flex; align-items: center; gap: 8px; }
+        .mfin-section-body { padding: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+        /* 区块标题可点击折叠/展开（来款默认折叠，把纵向空间全让给支出） */
+        .mfin-section-head { cursor: pointer; user-select: none; }
+        .mfin-section-head:hover { background: var(--ds-bg-elev-3, var(--ds-bg-elev-2)); }
+        .mfin-sec-caret { font-size: 11px; color: var(--ds-text-3); transition: transform .15s ease; }
+        .mfin-sec-meta { margin-left: 8px; font-size: var(--ds-fs-xs); font-weight: 400; color: var(--ds-text-3); }
+        .mfin-sec-toggle { font-size: var(--ds-fs-xs); color: var(--ds-text-3); white-space: nowrap; }
+        .mfin-section.is-collapsed { max-height: none; flex: 0 0 auto; }
+        .mfin-section.is-collapsed > .mfin-section-head { border-bottom: 0; position: static; }
+        .mfin-section.is-collapsed > .mfin-section-body { display: none; }
+        .mfin-section.is-collapsed .mfin-sec-caret { transform: rotate(-90deg); }
+        .mfin-empty-row td { padding: 24px; color: var(--ds-text-3); }
+        .mfin-body { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding-right: 2px; }
+        .mfin-summary-bar {
+            flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px;
+            margin-top: 10px; padding: 6px 16px; background: var(--ds-bg-elev-1); border: 1px solid var(--ds-line); border-radius: var(--ds-r-3);
+        }
+        .mfin-addrow-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--ds-line); }
+        .mfin-addrow-actions .btn { white-space: nowrap; }
+        .mfin-sum-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; min-width: 0; }
+        .mfin-stat { display: flex; align-items: baseline; gap: 6px; font-size: var(--ds-fs-sm); color: var(--ds-text-2); }
+        .mfin-stat b { font-size: var(--ds-fs-md); }
+        .mfin-stat .lbl { color: var(--ds-text-3); font-size: var(--ds-fs-sm); }
+        .mfin-stat .lbl .sub { color: var(--ds-text-3); font-size: var(--ds-fs-xs); }
+        .mfin-stat .v-in  { color: var(--ds-ok); }
+        .mfin-stat .v-out { color: var(--ds-danger); }
+        .mfin-stat .v-bal-p { color: var(--ds-accent); }
+        .mfin-stat .v-bal-n { color: var(--ds-danger); }
+        .mfin-act-btns { white-space: nowrap; }
+        .mfin-table > tbody > tr > td.mfin-act-btns,
+        .mfin-table > tbody > tr > td.cell-actions { text-align: left !important; padding-left: 6px !important; padding-right: 4px !important; overflow: visible !important; max-width: none; text-overflow: clip !important; white-space: nowrap !important; }
+        .mfin-table > tbody > tr > td.mfin-act-btns .btn,
+        .mfin-table > tbody > tr > td.cell-actions .btn {
+            height: 26px !important; min-height: 0 !important; line-height: 1.2 !important;
+            padding: 2px 8px !important; font-size: 12px !important; border-radius: 4px !important;
+            white-space: nowrap !important; flex: 0 0 auto;
+        }
+        .mfin-cell {
+            width: 100%; box-sizing: border-box; border: 1px solid transparent;
+            background: transparent; padding: 2px 4px; font-size: var(--ds-fs-sm);
+            border-radius: var(--ds-r-1); color: var(--ds-text); line-height: 18px; text-align: center;
+        }
+        .mfin-cell:hover { border-color: var(--ds-line-2); background: var(--ds-bg-elev-2); }
+        .mfin-cell:focus { border-color: var(--ds-accent); background: var(--ds-bg-elev-2); outline: 0; box-shadow: var(--ds-ring); }
+        .mfin-cell::placeholder { color: var(--ds-text-3); }
+        .mfin-cell[data-f="project"] { font-weight: 600; }
+        .mfin-cell[data-f="amount"] { font-weight: 700; }
+        .mfin-cell.mfin-amount-in { color: var(--ds-ok); }
+        .mfin-cell.mfin-amount-out { color: var(--ds-danger); }
+        .mfin-cell[data-f="date"] { min-width: 100px; }
+        .mfin-cell[data-f="project"] { min-width: 88px; }
+        .mfin-cell[data-f="amount"] { min-width: 78px; }
+        .mfin-cell[data-f="remark"] { min-width: 120px; }
+        .mfin-cell[data-f="note"] { min-width: 84px; }
+        .mfin-cell.mfin-area {
+            width: 100% !important; resize: none; overflow: hidden;
+            min-height: 26px; line-height: 18px; padding: 3px 6px;
+            text-align: center; white-space: normal; word-break: break-word;
+        }
+        .mfin-table .col-item, .mfin-table .col-remark { white-space: normal; }
+        /* 行内编辑表格：单元格里全是 input/textarea，绝不能沿用 data-table 的 overflow:hidden + 省略号，
+           否则日期旁的「假期」徽标、经费归属/金额输入框都会被截成「..」；
+           列宽已固定，输入框按列宽封顶，不再溢出覆盖相邻列 */
+        .mfin-table > tbody > tr > td { overflow: visible; max-width: none; text-overflow: clip; }
+        .mfin-table .col-project .mfin-cell,
+        .mfin-table .col-amount .mfin-cell,
+        .mfin-table .col-date .mfin-cell { max-width: 100%; }
+        .mfin-addrow-bar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px; background: var(--ds-bg-elev-2); border-top: 1px solid var(--ds-line); flex-shrink: 0; }
+        .mfin-addrow-bar .tip { color: var(--ds-text-3); font-size: var(--ds-fs-xs); }
+        .mfin-form-row { margin-bottom: 12px; }
+        .mfin-form-row label { font-size: var(--ds-fs-sm); }
+        /* 明细行 / 附件（2026-12-05 明细扩展） */
+        .mfin-items-wrap { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+        .mfin-item-row { display: grid; grid-template-columns: 1.6fr 0.7fr 1fr 1.1fr 32px; gap: 6px; align-items: center; }
+        .mfin-item-row input { min-width: 0; }
+        .mfin-item-row .mfin-item-del { border: 0; background: transparent; color: var(--ds-danger); cursor: pointer; font-size: var(--ds-fs-sm); }
+        .mfin-items-tip { font-size: var(--ds-fs-xs); color: var(--ds-text-3); margin-top: 4px; }
+        .mfin-items-tip.is-warn { color: var(--ds-warn); }
+        .mfin-attach-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+        .mfin-attach-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ds-line-2); background: var(--ds-bg-elev-3); border-radius: var(--ds-r-1); padding: 2px 8px; font-size: var(--ds-fs-xs); color: var(--ds-text-2); }
+        .mfin-attach-chip a { color: var(--ds-danger); cursor: pointer; }
+        #mfinModal .mfin-form-row > .col-form-label { flex: 0 0 100px; width: 100px; max-width: 100px; }
+        #mfinModal .mfin-form-row > .col-sm-9 { flex: 1 1 auto; width: auto; max-width: calc(100% - 100px); }
+        .mfin-project-suggests { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+        .mfin-item-groups { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; max-height: 42vh; overflow-y: auto; padding-right: 4px; }
+        .mfin-item-group { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+        .mfin-item-group-title { flex: 0 0 68px; font-size: var(--ds-fs-xs); color: var(--ds-text-3); padding-top: 3px; }
+        .mfin-item-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+        .mfin-item-panel { margin-top: 8px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-1); background: var(--ds-bg-elev-2); padding: 10px 12px; }
+        .mfin-item-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--ds-fs-xs); font-weight: 600; color: var(--ds-text); margin-bottom: 8px; }
+        .mfin-item-panel-head span { font-weight: 400; color: var(--ds-text-3); }
+        .mfin-items-row { align-items: flex-start; }
+        .mfin-items-row > label { padding-top: 8px; }
+        .mfin-project-chip {
+            border: 1px solid var(--ds-line-2); background: var(--ds-bg-elev-3); color: var(--ds-text-2);
+            border-radius: var(--ds-r-1); padding: 1px 8px; font-size: var(--ds-fs-xs); line-height: 20px; cursor: pointer;
+            max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .mfin-project-chip:hover { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-accent-ink); }
+        #mfinImportModal .modal-body { max-height: 62vh; overflow: auto; }
+        .mfin-imp-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        .mfin-imp-pill { background: var(--ds-bg-elev-3); border-radius: 14px; padding: 3px 12px; font-size: var(--ds-fs-sm); }
+        .mfin-imp-pill b { color: var(--ds-accent); }
+        .mfin-imp-table { width: 100%; border-collapse: collapse; font-size: var(--ds-fs-xs); }
+        .mfin-imp-table th, .mfin-imp-table td { border: 1px solid var(--ds-line); padding: 4px 6px; text-align: center; }
+        .mfin-imp-table thead th { background: var(--ds-bg-elev-3); color: var(--ds-text); font-weight: 600; position: sticky; top: 0; }
+        .mfin-imp-table tr.skip td { color: var(--ds-danger); }
+        .mfin-imp-warn { background: color-mix(in srgb, var(--ds-danger) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ds-danger) 40%, transparent); border-radius: var(--ds-r-2); padding: 8px 12px; font-size: var(--ds-fs-sm); color: var(--ds-danger); margin-bottom: 10px; }
+        .mfin-imp-kind { display: inline-block; font-size: var(--ds-fs-xs); padding: 1px 6px; border-radius: 8px; margin-right: 4px; }
+        .mfin-imp-kind-in { background: color-mix(in srgb, var(--ds-ok) 16%, transparent); color: var(--ds-ok); }
+        .mfin-imp-kind-out { background: color-mix(in srgb, var(--ds-warn) 16%, transparent); color: var(--ds-warn); }
+        .mfin-holiday-tag { display: inline-block; margin-left: 4px; font-size: var(--ds-fs-xs); line-height: 16px; color: var(--ds-warn); background: color-mix(in srgb, var(--ds-warn) 16%, transparent); border: 1px solid color-mix(in srgb, var(--ds-warn) 35%, transparent); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+        .mfin-imp-holiday { color: var(--ds-warn); font-weight: 600; }
+        .mfin-imp-info { background: color-mix(in srgb, var(--ds-info) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ds-info) 35%, transparent); border-radius: var(--ds-r-2); padding: 8px 12px; font-size: var(--ds-fs-sm); color: var(--ds-info); margin-bottom: 10px; }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 来款/支出 登记弹窗 -->
+<div class="modal fade" id="mfinModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="mfin-modal-title">登记</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label">日期<span class="form-required">*</span></label>
+          <div class="col-sm-9">
+            <input type="date" class="form-control" id="mfin-date">
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label">往来对象</label>
+          <div class="col-sm-9">
+            <input type="text" class="form-control" id="mfin-counterparty" maxlength="30" placeholder="供应商 / 缴费人（选填）">
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label" id="mfin-project-label">项目<span class="form-required">*</span></label>
+          <div class="col-sm-9">
+            <input type="text" class="form-control" id="mfin-project" maxlength="50" placeholder="填写项目名称">
+            <div class="mfin-project-suggests" id="mfin-project-suggests" style="display:none;"></div>
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label">金额(元)<span class="form-required">*</span></label>
+          <div class="col-sm-9">
+            <input type="number" class="form-control" id="mfin-amount" min="0.01" step="0.01" placeholder="0.00">
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label">经办人</label>
+          <div class="col-sm-9">
+            <input type="text" class="form-control" id="mfin-operator" maxlength="20" placeholder="选填">
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label">明细行</label>
+          <div class="col-sm-9">
+            <div class="mfin-items-wrap" id="mfin-items"></div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="mfin-btn-add-item">＋ 添加明细行</button>
+            <div class="mfin-items-tip" id="mfin-items-tip"></div>
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center">
+          <label class="col-sm-3 col-form-label">附件</label>
+          <div class="col-sm-9">
+            <div class="mfin-attach-list" id="mfin-attachments"></div>
+            <input type="file" id="mfin-attach-file" multiple style="display:none;">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="mfin-btn-add-attach">＋ 添加附件</button>
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center mfin-items-row">
+          <label class="col-sm-3 col-form-label" id="mfin-remark-label">备注</label>
+          <div class="col-sm-9">
+            <input type="text" class="form-control" id="mfin-remark" maxlength="100" placeholder="选填">
+            <div class="mfin-project-suggests" id="mfin-remark-suggests" style="display:none;"></div>
+          </div>
+        </div>
+        <div class="mfin-form-row row g-2 align-items-center" id="mfin-note-row">
+          <label class="col-sm-3 col-form-label">备注</label>
+          <div class="col-sm-9">
+            <input type="text" class="form-control" id="mfin-note" maxlength="100" placeholder="选填">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="mfin-btn-save">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 导入预览确认弹窗 -->
+<div class="modal fade" id="mfinImportModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">伙食费收支导入确认（<span id="mfin-imp-term"></span>）</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body" id="mfinImportBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消（不写入）</button>
+        <button type="button" class="btn btn-primary" id="mfin-imp-ok">确认导入</button>
+      </div>
+    </div>
+  </div>
+</div>
+<input type="file" id="mfinImportFile" accept=".xlsx,.xls" style="display:none;">
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('mealfinance', { title: '伙食费收支', breadcrumb: '系统首页 / 伙食费收支' });
+
+
+    // ========== 数据 ==========
+    var currentTerm = SJ.Utils.getCurrentTerm();
+    var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '';
+
+    // 学期对应月份：第一学期 9~1月，第二学期 3~7月（与伙食费收缴页一致）
+    function termMonths(term) {
+        term = term || SJ.Utils.defaultTerm();
+        return term.indexOf('第一学期') >= 0 ? [9, 10, 11, 12, 1] : [3, 4, 5, 6, 7];
+    }
+
+    // 假期收支集中到开学当月记账：第一学期 7/8月（暑假）→计入9月，第二学期 1/2月（寒假）→计入3月
+    function holidayRule(term) {
+        return (term && term.indexOf('第一学期') >= 0)
+            ? { holidayMonths: [7, 8], openingMonth: 9, holidayName: '暑假' }
+            : { holidayMonths: [1, 2], openingMonth: 3, holidayName: '寒假' };
+    }
+
+    // 判断记录是否为「假期发生、计入开学当月」：日期月份与记账月份不一致
+    function isHolidayRec(r) {
+        var dm = /^(\d{4})-(\d{1,2})-/.exec(r && r.date || '');
+        return !!dm && parseInt(dm[2], 10) !== parseInt(r.month, 10);
+    }
+    function holidayTag(r) {
+        return isHolidayRec(r)
+            ? '<span class="mfin-holiday-tag" title="假期发生，计入开学当月">假期</span>'
+            : '';
+    }
+
+    // 统计/汇总行关键词：序号列或项目列命中即跳过（如"合计："一、0月份总来款：14784元）
+    var STAT_KEYWORDS = ['合计', '小计', '总来款', '总支出', '总收入', '结余', '赤字', '伙食费收缴', '伙食费收费', '其他来款合计'];
+    var months = termMonths(currentTerm);
+
+    var state = { month: (function () {
+            var m = new Date().getMonth() + 1;
+            var r = holidayRule(currentTerm);
+            if (months.indexOf(m) >= 0) return m;
+            return r.holidayMonths.indexOf(m) >= 0 ? r.openingMonth : 0;
+        })() , keyword: '' }; // 0=综合（全学期），默认当前月；keyword=搜索关键字
+    var editing = null; // { kind: 'income'|'expense', id, rec }
+
+
+    // ========== 工具 ==========
+    function esc(s) { return SJ.Utils.escape(s); }
+    function uid() { return 'mfin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6); }
+    function round2(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; }
+    function fmtMoney(v) {
+        v = round2(v);
+        return (v % 1 === 0) ? String(v) : v.toFixed(2);
+    }
+    function pad2(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
+
+    // ---- 明细扩展兜底：老记录缺字段按空值渲染，不报错、不丢记录 ----
+    function defItems(r) { return (r && Array.isArray(r.items)) ? r.items : []; }
+    function defAttachments(r) { return (r && Array.isArray(r.attachments)) ? r.attachments : []; }
+    function itemAmount(it) { return round2((it && it.amount) || 0); }
+    function teacherOptionsM() { try { return SJ.Dao.list(SJ.KEYS.TEACHERS) || []; } catch (e) { return []; } }
+    var draftItems = [];
+    var draftAttachments = [];
+    function mfinItemsTotal() {
+        return round2(draftItems.reduce(function (s, it) { return round2(s + round2((it && it.amount) || 0)); }, 0));
+    }
+    function renderDraftItemsM() {
+        var $wrap = $('#mfin-items');
+        if (!$wrap.length) return;
+        var h = '';
+        if (!draftItems.length) {
+            h = '<div class="text-muted" style="font-size:var(--ds-fs-xs);">无明细行时按主行总额登记；可补多行品名 / 数量 / 单价 / 金额。</div>';
+        } else {
+            draftItems.forEach(function (it, idx) {
+                h += '<div class="mfin-item-row">' +
+                    '<input type="text" class="form-control form-control-sm mfin-it-name" data-idx="' + idx + '" maxlength="30" placeholder="品名" value="' + esc(it.name || '') + '">' +
+                    '<input type="number" class="form-control form-control-sm mfin-it-qty" data-idx="' + idx + '" min="0" step="0.01" placeholder="数量" value="' + esc(it.qty == null ? '' : it.qty) + '">' +
+                    '<input type="number" class="form-control form-control-sm mfin-it-price" data-idx="' + idx + '" min="0" step="0.01" placeholder="单价" value="' + esc(it.price == null ? '' : it.price) + '">' +
+                    '<input type="number" class="form-control form-control-sm mfin-it-amount" data-idx="' + idx + '" min="0" step="0.01" placeholder="金额" value="' + esc(it.amount == null ? '' : it.amount) + '">' +
+                    '<button type="button" class="mfin-item-del" data-idx="' + idx + '" title="删除本行">×</button>' +
+                    '</div>';
+            });
+        }
+        $wrap.html(h);
+        var tip = $('#mfin-items-tip');
+        if (tip.length) {
+            var main = round2($('#mfin-amount').val());
+            var sum = mfinItemsTotal();
+            if (draftItems.length && main > 0 && Math.abs(round2(main - sum)) > 0.005) {
+                tip.addClass('is-warn').text('明细合计 ' + fmtMoney(sum) + ' 元，与主行金额 ' + fmtMoney(main) + ' 元不一致；保存以主行金额为准，明细仅作备查。');
+            } else {
+                tip.removeClass('is-warn').text(draftItems.length ? '明细合计 ' + fmtMoney(sum) + ' 元。' : '');
+            }
+        }
+    }
+    function syncDraftItemsM() {
+        $('.mfin-item-row').each(function () {
+            var idx = parseInt($(this).find('.mfin-it-name').attr('data-idx'), 10);
+            if (isNaN(idx) || !draftItems[idx]) return;
+            draftItems[idx].name = $.trim($(this).find('.mfin-it-name').val());
+            draftItems[idx].qty = round2($(this).find('.mfin-it-qty').val());
+            draftItems[idx].price = round2($(this).find('.mfin-it-price').val());
+            draftItems[idx].amount = round2($(this).find('.mfin-it-amount').val());
+        });
+    }
+    function renderDraftAttachmentsM() {
+        var $box = $('#mfin-attachments');
+        if (!$box.length) return;
+        $box.html(draftAttachments.map(function (a, idx) {
+            return '<span class="mfin-attach-chip">' + esc(a.name || ('附件' + (idx + 1))) +
+                '（' + esc(a.type || '') + '）<a href="javascript:;" class="mfin-att-del" data-idx="' + idx + '">删除</a></span>';
+        }).join(''));
+    }
+    function idbPutBlobM(id, blob) {
+        return new Promise(function (resolve, reject) {
+            if (!window.indexedDB) { reject(new Error('IndexedDB 不可用')); return; }
+            var req = indexedDB.open('sj_blob_db', 1);
+            req.onupgradeneeded = function () {
+                var db = req.result;
+                if (!db.objectStoreNames.contains('doc_blobs')) db.createObjectStore('doc_blobs', { keyPath: 'id' });
+            };
+            req.onsuccess = function () {
+                var db = req.result;
+                var tx = db.transaction('doc_blobs', 'readwrite');
+                tx.objectStore('doc_blobs').put({ id: id, blob: blob });
+                tx.oncomplete = function () { resolve(); };
+                tx.onerror = function () { reject(tx.error); };
+            };
+            req.onerror = function () { reject(req.error); };
+        });
+    }
+
+    // 学期月份所在公历年：第一学期 9~12月取学年起始年、1月取下一公历年；第二学期 3~7月取学年结束年
+    function termYearOf(m) {
+        var mm = /^(\d+)-(\d+)第([一二])学期$/.exec(currentTerm || '');
+        if (!mm) return new Date().getFullYear();
+        var y1 = parseInt(mm[1], 10), y2 = parseInt(mm[2], 10);
+        return (mm[3] === '一') ? (parseInt(m, 10) === 1 ? y2 : y1) : y2;
+    }
+
+    function fmtDatePlain(dateStr) {
+        if (!dateStr) return '';
+        var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec($.trim(dateStr));
+        if (!m) return dateStr;
+        return parseInt(m[2], 10) + '月' + parseInt(m[3], 10) + '日';
+    }
+
+
+    // 每月汇总读取缓存：一次渲染会按月分别调用上面几个统计函数，每次 SJ.Dao.list 都会把整份
+    // 伙食费/学杂费记录重新 JSON.parse 一遍；这里按「原始数据串」缓存解析结果，数据保存后原始串变化自动失效
+    var _mfPairCache = {};
+    function _mfCachedList(key) {
+        try {
+            if (SJ.Store && typeof SJ.Store.get === 'function') {
+                var raw = SJ.Store.get(key);
+                if (raw != null) {
+                    var c = _mfPairCache[key];
+                    if (c && c.raw === raw) return c.arr;
+                    var arr = JSON.parse(raw);
+                    if (!Array.isArray(arr)) arr = [];
+                    _mfPairCache[key] = { raw: raw, arr: arr };
+                    return arr;
+                }
+            }
+        } catch (e) {}
+        return SJ.Dao.list(key) || [];
+    }
+
+    // ========== 伙食费收缴每月总额（从 sj_meal_fees 聚合 paidAmount）==========
+    function mealFeePaidTotal(month) {
+        var fees = _mfCachedList(SJ.KEYS.MEAL_FEES);
+        var total = 0;
+        fees.forEach(function (r) {
+            if (r.term === currentTerm && parseInt(r.month, 10) === parseInt(month, 10)) {
+                total += round2(r.paidAmount);
+            }
+        });
+        return round2(total);
+    }
+    function mealFeeDetailCount(month) {
+        var fees = _mfCachedList(SJ.KEYS.MEAL_FEES);
+        var n = 0;
+        fees.forEach(function (r) {
+            if (r.term === currentTerm && parseInt(r.month, 10) === parseInt(month, 10) && round2(r.paidAmount) > 0) n++;
+        });
+        return n;
+    }
+
+    // ========== 学杂费「报名费」（仅在开学首月计入来款） ==========
+    // 报名费与学生伙食费同收、留校使用，按学校口径归入开学首月（第一学期9月 / 第二学期3月）来款
+    function jiaobaoPaidTotal() {
+        var fees = _mfCachedList(SJ.KEYS.FEES);
+        var total = 0;
+        fees.forEach(function (r) {
+            if (r.term !== currentTerm) return;
+            var cell = r.items && r.items.jiaobao;
+            total += round2(cell && cell.paid);
+        });
+        return round2(total);
+    }
+    function jiaobaoPaidCount() {
+        var fees = _mfCachedList(SJ.KEYS.FEES);
+        var n = 0;
+        fees.forEach(function (r) {
+            if (r.term !== currentTerm) return;
+            var cell = r.items && r.items.jiaobao;
+            if (round2(cell && cell.paid) > 0) n++;
+        });
+        return n;
+    }
+    function isTermOpeningMonth(month) {
+        return parseInt(month, 10) === holidayRule(currentTerm).openingMonth;
+    }
+
+
+    // ========== 其他来款 / 支出 记录读取（month=0 表示整个学期/综合） ==========
+    function listIncome(month) {
+        var all = SJ.Dao.list(SJ.KEYS.MEAL_FIN_INCOME) || [];
+        return all.filter(function (r) {
+            return r.term === currentTerm && (parseInt(month, 10) === 0 || parseInt(r.month, 10) === parseInt(month, 10));
+        }).sort(function (a, b) {
+
+            // 按日期升序，同日期按创建时间
+            var da = a.date || '', db = b.date || '';
+            if (da !== db) return da < db ? -1 : 1;
+            return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1;
+        });
+    }
+    function listExpense(month) {
+        var all = SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || [];
+        return all.filter(function (r) {
+            return r.term === currentTerm && (parseInt(month, 10) === 0 || parseInt(r.month, 10) === parseInt(month, 10));
+        }).sort(function (a, b) {
+            var da = a.date || '', db = b.date || '';
+            if (da !== db) return da < db ? -1 : 1;
+            return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1;
+        });
+    }
+
+
+    // ========== 关键字搜索（参考伙食费收缴页：空格/逗号分隔多关键词 AND） ==========
+    function mfinRecordHay(r) {
+        var parts = [r.date, r.month ? (r.month + '月') : '', r.project, r.remark, r.note,
+            r.operator, r.counterparty, r.amount, fmtMoney(r.amount)];
+        defItems(r).forEach(function (it) { parts.push(it.name, it.qty, it.price, it.amount); });
+        return parts.join(' ').toLowerCase();
+    }
+    function mfinMatchKeyword(r) {
+        var kw = $.trim(state.keyword || '').toLowerCase();
+        if (!kw) return true;
+        var kws = kw.split(/[\s,，]+/).filter(Boolean);
+        if (!kws.length) return true;
+        var hay = mfinRecordHay(r);
+        return kws.every(function (k) { return hay.indexOf(k) >= 0; });
+    }
+    function mfinFilterRecords(rows) {
+        if (!$.trim(state.keyword || '')) return rows;
+        return rows.filter(mfinMatchKeyword);
+    }
+
+
+    // ========== 行内直接编辑 ==========
+    var MIN_ROWS = { income: 2, expense: 10 }; // 来款默认补足 2 行，支出默认补足 10 行
+    var padExtra = { income: 0, expense: 0 }; // 空白行增减数（仅界面展示，未保存行可删除）
+    var sectionCollapsed = { income: true, expense: false }; // 来款默认折叠（条目多会把支出压扁）
+
+    // 按内容估算列宽：中文 13px、其它 7px，让列随最长内容自适应
+    var CELL_MIN = { date: 118, project: 130, amount: 110, remark: 150, note: 110 };
+    var CELL_MAX = { date: 140, project: 300, amount: 150, remark: 300, note: 260 };
+    function cellW(f, text) {
+        var s = String(text === null || text === undefined ? '' : text);
+        var w = 24;
+        for (var i = 0; i < s.length; i++) { w += s.charCodeAt(i) > 255 ? 13 : 7; }
+        var mn = CELL_MIN[f] || 90, mx = CELL_MAX[f] || 260;
+        return Math.max(mn, Math.min(mx, w));
+    }
+    function cellInput(r, f, kind, attrs, cls) {
+        var v = (r[f] === undefined || r[f] === null) ? '' : r[f];
+        if (f === 'amount' && !(parseFloat(v) > 0)) v = '';
+        if (f === 'remark' || f === 'note') {
+            var ro = r.auto ? ' readonly tabindex="-1" title="自动汇总数据，请在学杂费管理中修改"' : '';
+            return '<textarea class="mfin-cell mfin-area ' + (cls || '') + '" data-kind="' + kind + '" data-id="' + esc(r.id) +
+                '" data-f="' + f + '" rows="1" ' + (attrs || '') + ro + '>' + esc(String(v)) + '</textarea>';
+        }
+        return '<input class="mfin-cell ' + (cls || '') + '" data-kind="' + kind + '" data-id="' + esc(r.id) +
+            '" data-f="' + f + '" style="width:' + cellW(f, v) + 'px" value="' + esc(String(v)) + '" ' + (attrs || '') +
+            (r.auto ? ' readonly tabindex="-1" title="自动汇总数据，请在学杂费管理中修改"' : '') + '>';
+    }
+    function rowActions(kind, id) {
+        return '<button class="btn btn-outline-secondary btn-sm mfin-act-edit" data-kind="' + kind + '" data-id="' + esc(id) + '">编辑</button> ' +
+            '<button class="btn btn-outline-danger btn-sm mfin-act-del" data-kind="' + kind + '" data-id="' + esc(id) + '">删除</button>';
+    }
+    /** 单行渲染（真实数据行与末尾占位空行共用） */
+    function rowHtml(kind, r, idx, isPh) {
+        var isIncome = (kind === 'income');
+        var actions;
+        if (isPh) {
+            actions = '<button type="button" class="btn btn-outline-secondary btn-sm mfin-ph-edit" data-kind="' + kind + '">编辑</button> ' +
+                '<button type="button" class="btn btn-outline-danger btn-sm mfin-ph-del" data-kind="' + kind + '">删除</button>';
+        } else if (r.auto) {
+            actions = '<span class="text-muted" style="font-size:12px;">自动汇总</span>';        } else {
+            actions = rowActions(kind, r.id);
+        }
+        return '<tr data-kind="' + kind + '" data-id="' + esc(r.id) + '"' + (isPh ? ' class="mfin-ph-row"' : '') + '>' +
+            '<td>' + (idx + 1) + '</td>' +
+            '<td class="col-date">' + cellInput(r, 'date', kind, 'type="text" maxlength="12" placeholder="YYYY-MM-DD"') + (isPh ? '' : holidayTag(r)) + '</td>' +
+            '<td class="col-project">' + cellInput(r, 'project', kind, 'placeholder="' + (isIncome ? '来款项目' : '经费归属') + '"') +
+                ((!isPh && r.operator) ? '<div class="text-muted" style="font-size:var(--ds-fs-xs);">经办：' + esc(r.operator) + '</div>' : '') + '</td>' +
+            '<td class="col-amount num-money">' + cellInput(r, 'amount', kind, 'type="number" step="0.01" min="0" placeholder="0.00"', isIncome ? 'mfin-amount-in' : 'mfin-amount-out') + '</td>' +
+            '<td class="col-item">' + cellInput(r, 'remark', kind, 'placeholder="' + (isIncome ? '收入项目' : '支出项目') + '"') + '</td>' +
+            '<td class="col-remark">' + cellInput(r, 'note', kind, 'placeholder="备注"') + '</td>' +
+            '<td class="mfin-act-btns">' + actions + '</td>' +
+            '</tr>';
+    }
+    /** 日期对应的记账月份（假期月份计入开学当月），不在本学期内返回 0 */
+    function monthOfDate(dateStr) {
+        var dm = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec($.trim(dateStr || ''));
+        if (!dm) return 0;
+        var m = parseInt(dm[2], 10);
+        var rule = holidayRule(currentTerm);
+        if (months.indexOf(m) >= 0) return m;
+        if (rule.holidayMonths.indexOf(m) >= 0) return rule.openingMonth;
+        return 0;
+    }
+    // 占位空行默认日期：看到的是本月就默认今天；看的是别的月份则取该月 1 日；综合视图取今天（非学期内取开学月 1 日）
+    function defaultEntryDate() {
+        var selMonth = parseInt(state.month, 10) || 0;
+        var today = new Date();
+        var ty = today.getFullYear();
+        var tm = today.getMonth() + 1;
+        var todayStr = ty + '-' + pad2(tm) + '-' + pad2(today.getDate());
+        if (selMonth !== 0) {
+            return (tm === selMonth && termYearOf(selMonth) === ty)
+                ? todayStr
+                : termYearOf(selMonth) + '-' + pad2(selMonth) + '-01';
+        }
+        var rule = holidayRule(currentTerm);
+        var inTerm = (months.indexOf(tm) >= 0 || rule.holidayMonths.indexOf(tm) >= 0) && termYearOf(tm) === ty;
+        return inTerm ? todayStr : termYearOf(months[0]) + '-' + pad2(months[0]) + '-01';
+    }
+    /** 默认占位空行：仅界面展示，首次输入时才创建记录 */
+    function placeholderRec(kind) {
+        var d = defaultEntryDate();
+        return {
+            id: uid(),
+            term: currentTerm,
+            month: monthOfDate(d) || (parseInt(state.month, 10) || months[0]),
+            date: d,
+            project: '', amount: 0, remark: '', note: '',
+            voucher: '', counterparty: '', operator: '', operatorId: '', items: [], attachments: [],
+            createdAt: '', updatedAt: ''
+        };
+    }
+    /** 单元格变化即写入数据（占位空行首次输入时自动落库） */
+    function saveCell(el) {
+        var $el = $(el);
+        var kind = $el.attr('data-kind');
+        var id = $el.attr('data-id');
+        var f = $el.attr('data-f');
+        if (!kind || !id || !f) return;
+        var key = (kind === 'income') ? SJ.KEYS.MEAL_FIN_INCOME : SJ.KEYS.MEAL_FIN_EXPENSE;
+        var arr = SJ.Dao.list(key) || [];
+        var rec = null, isNew = false;
+        for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) { rec = arr[i]; break; } }
+        if (!rec) {
+            rec = placeholderRec(kind);
+            rec.id = id;
+            rec.createdAt = new Date().toISOString();
+            isNew = true;
+        }
+        var v = $el.val();
+        var old = (rec[f] === undefined || rec[f] === null) ? '' : rec[f];
+
+        if (f === 'date') {
+            if (!v) { $el.val(old); return; }
+            var bm = monthOfDate(v);
+            var rule = holidayRule(currentTerm);
+            var dateMonth = parseInt(v.split('-')[1], 10);
+            if (!bm || parseInt(v.slice(0, 4), 10) !== termYearOf(dateMonth)) {
+                SJ.Utils.alert('日期需在本学期范围内（' + months.join('、') + ' 月或假期 ' + rule.holidayMonths.join('、') + ' 月）', 'warning');
+                $el.val(old);
+                return;
+            }
+            var selMonth = parseInt(state.month, 10) || 0;
+            if (selMonth !== 0) {
+                var allowMonths = [selMonth].concat(selMonth === rule.openingMonth ? rule.holidayMonths : []);
+                if (allowMonths.indexOf(dateMonth) < 0) {
+                    SJ.Utils.alert('日期月份与所选月份不一致，请改为 ' + selMonth + ' 月内的日期', 'warning');
+                    $el.val(old);
+                    return;
+                }
+            }
+            rec.month = bm;
+        } else if (f === 'amount') {
+            v = round2(Math.max(0, parseFloat(v) || 0));
+            if (!(v > 0)) { $el.val(old === '' ? '' : round2(old).toFixed(2)); return; }
+        } else {
+            v = $.trim(v);
+        }
+
+        // 占位空行未填写有效内容时不落库
+        if (isNew && v === '') return;
+        if (!isNew && String(old) === String(v)) return;
+
+        rec[f] = v;
+        rec.term = currentTerm;
+        rec.updatedAt = new Date().toISOString();
+        if (isNew) arr.push(rec);
+        SJ.Dao.save(key, arr);
+
+        var $tr = $el.closest('tr');
+        if (isNew) {
+            // 占位空行落库后补上操作按钮与假期标记
+            $tr.removeClass('mfin-ph-row');
+            $tr.find('.mfin-act-btns').html(rowActions(kind, rec.id));
+            $tr.find('.col-date').append(holidayTag(rec));
+        } else if (f === 'date') {
+            $tr.find('.col-date .mfin-holiday-tag').remove();
+            $tr.find('.col-date').append(holidayTag(rec));
+        }
+        if (f === 'amount') $el.val(v.toFixed(2));
+        $el.css('width', cellW(f, v) + 'px');
+        if ($el.hasClass('mfin-area')) autoGrowArea($el[0]);
+        renderSummary();
+        updateActionGuard();
+    }
+    /** 表格下方「增加行」：追加一个仅展示的空行，首次输入时才落库 */
+    function addBlankRow(kind) {
+        kind = (kind === 'income') ? 'income' : 'expense';
+        sectionCollapsed[kind] = false;   // 加行时自动展开该区块，否则行加在折叠区里看不见
+        padExtra[kind] += 1;
+        renderBody();
+        var $last = $('#mfinBody .mfin-section[data-kind="' + kind + '"] tr.mfin-ph-row').last();
+        if ($last.length) {
+            $last.find('.mfin-cell[data-f="date"]').focus();
+            if ($last.get(0).scrollIntoView) $last.get(0).scrollIntoView({ block: 'nearest' });
+        }
+    }
+
+
+    // ========== 页面骨架 ==========
+    function renderSkeleton() {
+        $content.addClass('is-fill');
+        $content.html(
+            '<div class="page-header">' +
+              '<div class="page-head-text">' +
+                '<h1 class="page-title">伙食费收支</h1>' +
+                '<p class="page-desc">按月统计伙食费来款、其他来款与支出，自动汇总结余</p>' +
+              '</div>' +
+            '</div>' +
+            '<div class="panel is-fill">' +
+              '<div class="panel-toolbar">' +
+                '<div class="search-box">' +
+                  '<span class="mfin-month-tabs" id="mfin-month-tabs"></span>' +
+                  '<input type="text" class="form-control form-control-sm mfin-filter-kw" id="mfin-filter-kw" placeholder="日期/项目/金额/明细/备注…" title="按日期、来款/经费项目、收入/支出项目、金额、备注、经办人搜索；多个关键词用空格分开" value="' + esc(state.keyword || '') + '">' +
+                '</div>' +
+                '<div class="btn-group-action">' +
+                  '<button class="btn btn-primary btn-sm" id="mfin-btn-add-income" title="添加其他来款（如捐赠、补助等）">新增来款</button>' +
+                  '<button class="btn btn-secondary btn-sm" id="mfin-btn-add-expense" title="添加支出（如校车、米面油菜等采购）">新增支出</button>' +
+                  '<button class="btn btn-outline-secondary btn-sm" id="mfin-btn-import" title="从Excel导入来款/支出明细（支持多月份）">导入Excel</button>' +
+                  '<button class="btn btn-outline-secondary btn-sm" id="mfin-btn-export">导出Excel</button>' +
+                  '<select class="form-select form-select-sm" id="mfin-export-mode" title="导出/模板方式：综合=按当前查看范围（综合视图为全学期）；分工作表=全学期每月一个sheet">' +
+                    '<option value="all">综合</option>' +
+                    '<option value="bymonth">分工作表</option>' +
+                  '</select>' +
+                  '<div class="ds-more">' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary ds-more-btn" aria-haspopup="true" aria-expanded="false">' +
+                      '<i class="bi bi-three-dots" aria-hidden="true"></i><span>更多</span>' +
+                    '</button>' +
+                    '<div class="ds-menu">' +
+                      '<div class="ds-menu-label">流水操作</div>' +
+                      '<button class="btn btn-sm btn-outline-secondary" id="mfin-btn-template" title="下载来款+支出双表导入模板（综合=全部月份，或按当前月份）">下载模板</button>' +
+                      '<button class="btn btn-sm btn-outline-danger" id="mfin-btn-clear" title="清除当前学期全部其他来款和支出明细（不影响学生伙食费收缴记录）">清除</button>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="mfin-body" id="mfinBody"></div>' +
+              '<div class="mfin-summary-bar" id="mfinSummary">' +
+                '<div class="mfin-addrow-actions">' +
+                  '<button type="button" class="btn btn-outline-secondary btn-sm mfin-btn-addrow" data-kind="income" title="在「本月来款」表尾追加一行，输入后自动保存">＋ 来款行</button>' +
+                  '<button type="button" class="btn btn-outline-secondary btn-sm mfin-btn-addrow" data-kind="expense" title="在「本月支出」表尾追加一行，输入后自动保存">＋ 支出行</button>' +
+                '</div>' +
+                '<div class="mfin-sum-stats" id="mfinStats"></div>' +
+              '</div>' +
+            '</div>'
+        );
+    }
+
+
+    // ========== 渲染来款/支出明细 ==========
+    function exportScopeMonths() {
+        var mode = $('#mfin-export-mode').val() || 'all';
+        var viewMonth = parseInt(state.month, 10) || 0;
+        return (mode === 'bymonth' || viewMonth === 0) ? termMonths(currentTerm) : [viewMonth];
+    }
+    function updateActionGuard() {
+        var hasExport = exportScopeMonths().some(function (m) {
+            return listIncome(m).length || listExpense(m).length ||
+                mealFeeDetailCount(m) > 0 || (isTermOpeningMonth(m) && jiaobaoPaidCount() > 0);
+        });
+        var hasClear = (SJ.Dao.list(SJ.KEYS.MEAL_FIN_INCOME) || []).some(function (r) { return r.term === currentTerm; }) ||
+            (SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || []).some(function (r) { return r.term === currentTerm; });
+        SJ.Utils.emptyActionGuard(!hasExport, ['#mfin-btn-export'], []);
+        SJ.Utils.emptyActionGuard(!hasClear, [], ['#mfin-btn-clear']);
+    }
+
+    // 按月查看标签页（综合 + 各月）
+    function renderMonthTabs() {
+        var m = parseInt(state.month, 10) || 0;
+        var isAll = (m === 0);
+        var tabs = '<span class="lbl">按月查看：</span>' +
+                     '<button class="btn btn-sm ' + (isAll ? 'btn-primary' : 'btn-outline-secondary') + ' mfin-month-tab" data-m="0">综合</button>';
+        months.forEach(function (mm) {
+            tabs += '<button class="btn btn-sm ' + (!isAll && String(mm) === String(m) ? 'btn-primary' : 'btn-outline-secondary') + ' mfin-month-tab" data-m="' + mm + '">' + mm + '月</button>';
+        });
+        return tabs;
+    }
+
+    /** 单张收支表：来款默认补足 2 行，支出默认补足 10 行（空行不落库） */
+    function sectionHtml(kind, records) {
+        var isIncome = (kind === 'income');
+        var m = parseInt(state.month, 10) || 0;
+        var isAll = (m === 0);
+        var title = isIncome
+            ? (isAll ? '本学期来款（综合）' : '本月来款（' + m + '月）')
+            : (isAll ? '本学期支出（综合）' : '本月支出（' + m + '月）');
+        var projLabel = isIncome ? '来款项目' : '经费归属';
+        var itemLabel = isIncome ? '收入项目' : '支出项目';
+
+        // 搜索中：结果可能落在来款区，强制展开两块；不显示空白占位行
+        var kwActive = !!$.trim(state.keyword || '');
+        // 折叠状态：来款默认折叠（条数多时会把支出区压扁），点标题随时展开/收起
+        var isCollapsed = !!sectionCollapsed[kind] && !kwActive;
+        var secAmt = 0;
+        records.forEach(function (r) { secAmt += round2(r.amount); });
+        secAmt = round2(secAmt);
+        var headMeta = records.length + ' 条 · ¥' + fmtMoney(secAmt);
+
+        var html = '<div class="mfin-section' + (isCollapsed ? ' is-collapsed' : '') + '" data-kind="' + kind + '">' +
+                  '<div class="mfin-section-head" data-kind="' + kind + '" title="点击' + (isCollapsed ? '展开' : '收起') + '明细">' +
+                    '<h4><i class="bi bi-caret-down-fill mfin-sec-caret" aria-hidden="true"></i>' + title +
+                      '<span class="mfin-sec-meta">' + headMeta + '</span></h4>' +
+                    '<span class="mfin-sec-toggle">' + (isCollapsed ? '展开' : '收起') + '</span>' +
+                  '</div>' +
+                  '<div class="mfin-section-body">' +
+                    '<table class="data-table mfin-table">' +
+                      '<thead><tr>' +
+                        '<th class="col-num">序号</th>' +
+                        '<th>日期</th>' +
+                        '<th>' + projLabel + '</th>' +
+                        '<th class="num-money">金额（元）</th>' +
+                        '<th>' + itemLabel + '</th>' +
+                        '<th>备注</th>' +
+                        '<th class="cell-actions">操作</th>' +
+                      '</tr></thead>' +
+                      '<tbody>';
+        records.forEach(function (r, idx) { html += rowHtml(kind, r, idx, false); });
+        if (kwActive && !records.length) {
+            html += '<tr class="mfin-empty-row"><td colspan="7">未找到匹配「' + esc($.trim(state.keyword)) + '」的' +
+                (isIncome ? '来款' : '支出') + '记录</td></tr>';
+        }
+        var pad = kwActive ? 0 : Math.max(0, Math.max(MIN_ROWS[kind] - records.length, 0) + (padExtra[kind] || 0));
+        for (var k = 0; k < pad; k++) html += rowHtml(kind, placeholderRec(kind), records.length + k, true);
+        html += '</tbody></table>' +
+                '</div>' +
+              '</div>';
+        return html;
+    }
+
+    function autoGrowArea(el) {
+        el.style.height = 'auto';
+        el.style.height = Math.max(26, el.scrollHeight) + 'px';
+    }
+    function autoGrowAll() {
+        // 性能优化：原实现逐格「设 height:auto → 读 scrollHeight → 写 height」，每次都触发强制同步布局
+        // （几十个备注框实测 ~1.8s）。这里分批：先全部复位（写），再一次性读取 scrollHeight（只布局一次），
+        // 最后统一写回高度。单元格数量少时也保持同样结果。
+        var areas = document.querySelectorAll('#mfinBody .mfin-area');
+        if (!areas.length) return;
+        var i, hs = new Array(areas.length);
+        for (i = 0; i < areas.length; i++) areas[i].style.height = 'auto';
+        for (i = 0; i < areas.length; i++) hs[i] = Math.max(26, areas[i].scrollHeight);
+        for (i = 0; i < areas.length; i++) areas[i].style.height = hs[i] + 'px';
+    }
+    function renderBody() {
+        updateActionGuard();
+        $('#mfin-month-tabs').html(renderMonthTabs());
+
+        var m = parseInt(state.month, 10) || 0;
+        var isAll = (m === 0);
+        var includeJb = isAll || isTermOpeningMonth(m);
+        var jbTotal = includeJb ? jiaobaoPaidTotal() : 0;
+        var jbCount = includeJb ? jiaobaoPaidCount() : 0;
+        var incomeRows = listIncome(m);
+        if (includeJb && jbTotal > 0) {
+            var openingMonth = holidayRule(currentTerm).openingMonth;
+            incomeRows.unshift({
+                id: 'auto_jiaobao_' + currentTerm,
+                term: currentTerm,
+                month: openingMonth,
+                date: termYearOf(openingMonth) + '-' + pad2(openingMonth) + '-01',
+                project: '报名费',
+                amount: jbTotal,
+                remark: '学杂费管理已缴（' + jbCount + '人）',
+                auto: true
+            });
+        }
+        // 搜索过滤：来款（含自动报名费行）与支出明细都按关键字过滤，块头会显示命中条数与金额
+        if ($.trim(state.keyword || '')) incomeRows = mfinFilterRecords(incomeRows);
+        var expenseRows = mfinFilterRecords(listExpense(m));
+        $('#mfinBody').html(sectionHtml('income', incomeRows) + sectionHtml('expense', expenseRows));
+        autoGrowAll();
+
+        // 实测区块标题高度写入 CSS 变量，让表头精确吸在区块标题下方
+        (function () {
+            var body = $('#mfinBody')[0];
+            var sh = $('#mfinBody .mfin-section-head')[0];
+            if (body && sh) body.style.setProperty('--mfin-sh-h', sh.offsetHeight + 'px');
+        })();
+
+        renderSummary();
+    }
+
+    // 统计只基于真实记录（占位空行不落库，不影响合计/结余）
+    function renderSummary() {
+        var m = parseInt(state.month, 10) || 0;
+        var isAll = (m === 0);
+        var mfTotal = 0, mfCount = 0;
+        (isAll ? months : [m]).forEach(function (mm) {
+            mfTotal += mealFeePaidTotal(mm);
+            mfCount += mealFeeDetailCount(mm);
+        });
+        mfTotal = round2(mfTotal);
+        // 开学首月（9月/3月）额外计入学杂费「报名费」已缴金额；综合视图按整学期计一次
+        var includeJb = isAll || isTermOpeningMonth(m);
+        var jbTotal = includeJb ? jiaobaoPaidTotal() : 0;
+        var jbCount = includeJb ? jiaobaoPaidCount() : 0;
+        var incomes = listIncome(m);
+        var expenses = listExpense(m);
+        var otherIncomeTotal = 0;
+        incomes.forEach(function (r) { otherIncomeTotal += round2(r.amount); });
+        otherIncomeTotal = round2(otherIncomeTotal);
+        var totalIncome = round2(mfTotal + jbTotal + otherIncomeTotal);
+        var totalExpense = 0;
+        expenses.forEach(function (r) { totalExpense += round2(r.amount); });
+        totalExpense = round2(totalExpense);
+        var balance = round2(totalIncome - totalExpense);
+
+        // 底部结余统计
+        var scopeLbl = isAll ? '本学期' : '本月';
+        var balCls = balance >= 0 ? 'v-bal-p' : 'v-bal-n';
+        var balLbl = balance >= 0 ? scopeLbl + '结余' : scopeLbl + '赤字';
+        var jbStat = includeJb
+            ? '<div class="mfin-stat" title="来自「学杂费管理」报名费已缴金额（开学首月计入来款），已缴学生 ' + jbCount + ' 人"><span class="lbl">报名费 <span class="sub">已缴' + jbCount + '人</span></span><b class="v-in">¥' + fmtMoney(jbTotal) + '</b></div>'
+            : '';
+        // 其他来款按项目归并，括号内逐个展示「项目 金额」
+        var incomeByProject = {}, incomeOrder = [];
+        incomes.forEach(function (r) {
+            var p = (r.project || '未命名').trim() || '未命名';
+            if (incomeByProject[p] === undefined) { incomeByProject[p] = 0; incomeOrder.push(p); }
+            incomeByProject[p] = round2(incomeByProject[p] + round2(r.amount));
+        });
+        var incomeDetailTxt = incomeOrder.map(function (p) {
+            return p + ' ¥' + fmtMoney(incomeByProject[p]);
+        }).join('、');
+        var otherLbl = '其他来款' + (incomeOrder.length ? '（' + incomeOrder.length + ' 项）' : '');
+
+        $('#mfinStats').html(
+            '<div class="mfin-stat" title="来自「伙食费收缴」页已缴金额，' + (isAll ? '本学期累计已缴 ' : '本月已缴费学生 ') + mfCount + ' ' + (isAll ? '人次' : '人') + '"><span class="lbl">伙食费收缴 <span class="sub">已缴' + mfCount + (isAll ? '人次' : '人') + '</span></span><b class="v-in">¥' + fmtMoney(mfTotal) + '</b></div>' +
+            jbStat +
+            '<div class="mfin-stat"' + (incomeOrder.length ? ' title="' + esc(incomeDetailTxt) + '"' : '') + '><span class="lbl">' + esc(otherLbl) + '</span><b class="v-in">¥' + fmtMoney(otherIncomeTotal) + '</b></div>' +
+            '<div class="mfin-stat"><span class="lbl">' + scopeLbl + '总来款</span><b class="v-in">¥' + fmtMoney(totalIncome) + '</b></div>' +
+            '<div class="mfin-stat"><span class="lbl">' + scopeLbl + '总支出</span><b class="v-out">¥' + fmtMoney(totalExpense) + '</b></div>' +
+            '<div class="mfin-stat"><span class="lbl">' + balLbl + '</span><b class="' + balCls + '">¥' + fmtMoney(balance) + '</b></div>'
+        );
+    }
+
+
+    // ========== 弹窗：新增编辑 ==========
+    var mfinModalEl = document.getElementById('mfinModal');
+    var mfinModal = null;
+    function ensureModal() {
+        if (!mfinModal) mfinModal = new bootstrap.Modal(mfinModalEl);
+        return mfinModal;
+    }
+
+    // 从已有支出记录中提取支出项目，按使用次数排序，供弹窗点击选取
+    function expenseProjectOptions() {
+        var all = SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || [];
+        var counts = {}, order = [];
+        all.forEach(function (r) {
+            var p = $.trim(r.project || '');
+            if (!p) return;
+            if (counts[p] === undefined) { counts[p] = 0; order.push(p); }
+            counts[p]++;
+        });
+        return order.sort(function (a, b) { return counts[b] - counts[a]; });
+    }
+    function renderProjectSuggests(kind) {
+        var $box = $('#mfin-project-suggests');
+        if (kind !== 'expense') { $box.hide().empty(); return; }
+        var list = expenseProjectOptions();
+        if (!list.length) { $box.hide().empty(); return; }
+        var html = '<span class="mfin-project-suggest-lbl">快速选择：</span>';
+        list.forEach(function (p) {
+            html += '<button type="button" class="mfin-project-chip" data-project="' + esc(p) + '">' + esc(p) + '</button>';
+        });
+        $box.html(html).css('display', 'flex');
+    }
+    $('#mfin-project-suggests').on('click', '.mfin-project-chip', function () {
+        $('#mfin-project').val($(this).attr('data-project'));
+    });
+
+    // 经费归属系统内下拉：从历史支出记录提取，自动去重并按使用次数排序，仍可手动输入
+    $('#mfinProjectDropdown').remove();
+    var $projectDrop = $('<div id="mfinProjectDropdown"></div>').css({
+        display: 'none', position: 'fixed', zIndex: 3000, boxSizing: 'border-box',
+        background: 'var(--ds-bg-elev-2)', border: '1px solid var(--ds-line-2)', borderRadius: 'var(--ds-r-2)',
+        boxShadow: 'var(--ds-sh-2)', maxHeight: '220px', overflowY: 'auto'
+    }).appendTo('body');
+    var projectDropInput = null;
+    function hideProjectDrop() {
+        $projectDrop.hide();
+        projectDropInput = null;
+    }
+    function openProjectDrop(input) {
+        var list = expenseProjectOptions();
+        projectDropInput = input;
+        $projectDrop.empty();
+        if (!list.length) {
+            $('<div></div>').text('暂无历史经费归属，可直接输入').css({
+                padding: '10px 12px', color: 'var(--ds-text-3)', fontSize: '12px', whiteSpace: 'nowrap'
+            }).appendTo($projectDrop);
+        }
+        list.forEach(function (p) {
+            $('<button type="button"></button>').attr('data-value', p).text(p).css({
+                display: 'block', width: '100%', boxSizing: 'border-box', padding: '6px 10px',
+                border: '0', borderBottom: '1px solid var(--ds-line)', background: 'var(--ds-bg-elev-2)', color: 'var(--ds-text)',
+                textAlign: 'left', fontSize: '13px', lineHeight: '20px', cursor: 'pointer'
+            }).appendTo($projectDrop);
+        });
+        var rect = input.getBoundingClientRect();
+        var viewportW = document.documentElement.clientWidth;
+        var viewportH = document.documentElement.clientHeight;
+        var width = Math.min(Math.max(220, $(input).outerWidth() || 0), viewportW - 16);
+        var left = Math.max(8, Math.min(rect.left, viewportW - width - 8));
+        $projectDrop.css({ width: width + 'px', left: left + 'px', top: '0px' }).show();
+        var height = Math.min(220, $projectDrop[0].scrollHeight);
+        var top = rect.bottom + 2;
+        if (top + height > viewportH - 8) top = Math.max(8, rect.top - height - 2);
+        $projectDrop.css('top', top + 'px');
+    }
+    $projectDrop.on('mousedown', 'button', function (e) { e.preventDefault(); });
+    $projectDrop.on('mouseenter', 'button', function () { $(this).css('background', 'var(--ds-bg-hover)'); });
+    $projectDrop.on('mouseleave', 'button', function () { $(this).css('background', 'var(--ds-bg-elev-2)'); });
+    $projectDrop.on('click', 'button', function () {
+        if (!projectDropInput) return;
+        var $input = $(projectDropInput);
+        $input.val($(this).attr('data-value'));
+        hideProjectDrop();
+        $input.trigger('change');
+    });
+    $(document).off('.mfinProjectDropdown');
+    $(document).on('click.mfinProjectDropdown focus.mfinProjectDropdown', '#mfinBody .mfin-cell[data-f="project"], #mfin-project', function () {
+        var kind = this.id === 'mfin-project' ? (editing && editing.kind) : $(this).attr('data-kind');
+        if (kind !== 'expense') { hideProjectDrop(); return; }
+        openProjectDrop(this);
+    });
+    $(document).on('mousedown.mfinProjectDropdown', function (e) {
+        if (!projectDropInput || e.target === projectDropInput) return;
+        if (!$(e.target).closest('#mfinProjectDropdown').length) hideProjectDrop();
+    });
+    $(document).on('focusin.mfinProjectDropdown', function (e) {
+        if (!projectDropInput || e.target === projectDropInput) return;
+        if (!$(e.target).closest('#mfinProjectDropdown').length) hideProjectDrop();
+    });
+    $(document).on('keydown.mfinProjectDropdown', function (e) {
+        if (e.key === 'Escape' || e.keyCode === 27) hideProjectDrop();
+    });
+    $('#mfinModal').off('hidden.bs.modal.mfinProjectDropdown').on('hidden.bs.modal.mfinProjectDropdown', hideProjectDrop);
+    $(window).off('.mfinProjectDropdown').on('resize.mfinProjectDropdown', hideProjectDrop);
+
+    // 支出事项词典：按学校实际支出归纳，按大类分组
+    var MFIN_ITEM_LIB = {
+        '蔬菜类': ['青菜','香菜','胡萝卜','西红柿','大青椒','葱叶','茴香','黄瓜','豆芽','小瓜','洋芋','包菜','冬瓜','小黄瓜','大红椒','大黄瓜','长豆','白菜','白萝卜','大蒜','二斤条','三斤条','酸笋','西兰花','红萝卜','茄子','萝卜','菜花','白菜花','白花','菜心','葱头','葱叶苗','芥菜','青笋','蘑菇','生菜','水白菜','四季豆','土豆','小葱','长瓜','折耳根','魔芋','薄荷叶','鱼香菇','小卖瓜','韭菜','芹菜','蒜苗','姜','蒜','莴笋','莲藕','山药','芋头','玉米','豆角','青椒','尖椒','小米辣','大白菜','小白菜','菜苔','空心菜','南瓜','丝瓜','苦瓜','佛手瓜','洋丝瓜','儿菜','芥蓝','秋葵','荷兰豆','豌豆','甜豆','香葱','蒜苔','韭黄','洋葱','香菇','金针菇','平菇','茶树菇','海鲜菇','杏鲍菇','口蘑','香菇菌','木耳菜'],
+        '水果类': ['西瓜','密瓜','水果','苹果','香蕉','梨','桃','葡萄','橘','橙','柚','草莓','芒果','哈密瓜','甜瓜','柠檬','火龙果','猕猴桃','荔枝','龙眼','枣','柿','石榴','李子','杏','柑','提子','蓝莓'],
+        '肉蛋水产': ['猪肉','猪脚','骨头','骨头肉','鸡蛋','鱼丸','烤鸭','鸭子','火腿肠','卤肉','热狗','混装鱼旺','鱼旺','烤串','牛肉','羊肉','鸡肉','鸭肉','鱼','虾','蟹','排骨','香肠','腊肉','火腿','猪肝','猪蹄','鸡腿','鸡翅','鱿鱼','墨鱼','带鱼','鲫鱼','鲤鱼','草鱼','鲢鱼','黄鳝','泥鳅','牛蛙','鸽子','鸡胸肉','肉末','肉丝','肉片','肥肉','五花肉','里脊','猪肚','猪肠','牛肚','羊排','牛排'],
+        '粮油主食': ['大米','米线','米干','米粉','菜籽油','大豆油','黄豆油','油','面包','鸽子大米','挂面','面粉','面条','馒头','饼','饵丝','饵块','糯米饭','食用油','花生油','猪油','玉米油','调和油','方便面','米糕','年糕','饺子皮','抄手皮','卷粉','河粉','九太阳'],
+        '豆制品': ['豆皮','豆丝','水豆皮','豆腐','豆干','腐竹','豆花','豆浆','千张','豆泡','素鸡'],
+        '调味品': ['大锅底料','火锅底料','草果','盐巴','芝麻','八角','海天酱油','酱油','豆瓣酱','蚝油','烧烤料','佐料','调料','醋','味精','鸡精','料酒','白糖','红糖','冰糖','花椒','桂皮','香叶','味极鲜','生抽','老抽','辣椒面','胡椒粉','孜然','五香粉','十三香','鸡汁','排骨精','香醋','陈醋','米醋','老干妈','豆豉','水豆','水豆豉','腐乳','甜面酱','黄豆酱','番茄酱','沙拉酱','芥末','咖喱','盐','糖'],
+        '干货类': ['木耳','海带丝','海带','紫菜','粉丝','粉条','银耳','黄花菜','干香菇','干木耳','虾皮','海米','干海带','笋干','梅干菜','干豆角','花生米','红枣','枸杞','莲子','百合干','桂圆干'],
+        '饮品乳品': ['矿泉水','小件水','冰块','可乐','一元饮料','清爽雪花','牛奶','酸奶','奶粉','雪碧','啤酒','白酒','饮料','豆奶','果汁','果啤','苏打水','纯净水','饮用水'],
+        '零食冷冻': ['冰棒','零食','口口福','瓜子','花生','冻货','冰冻','饼干','糖果','薯片','辣条','雪糕','冰淇淋','汤圆','水饺','馄饨','鸡柳','鸡排','鱼排','虾饺','烧麦','烧烤'],
+        '燃料能源': ['电费','煤气','液化气','天然气','煤','火炭','柴火'],
+        '交通差旅': ['92汽油','汽油','柴油','机油','车油费','油费','车票','车费','交通费','差旅费','过路费','停车费'],
+        '餐厨用品': ['菜刀','切刀','大菜筐','菜筐','大垃圾桶','垃圾桶','大垃圾袋','垃圾袋','小垃圾袋','水桶','不锈钢菜盆','菜盆','食堂帽子','一次性盘子','刷子','铁盘','铜盘','模板','保鲜膜','筷子','碗','盘子','碟','锅','盆','勺','蒸笼','砧板','菜板','砂锅','高压锅','电饭锅','饭盒','餐盘','托盘','菜篮'],
+        '清洁劳保': ['洗洁精','清洁剂','清洁液','洗衣粉','洗衣服','肥皂','洗衣液','扫把','拖把','抹布','手套','口罩','围裙','围腰','帽子','消毒液','酒精','纸巾','纸杯','一次性手套','工作服','教师工作服','缅文教师工作服','雨鞋','水鞋','袖套'],
+        '五金水电': ['方管','钢筋','钢筋切','刀片','刀片网','刀片刺铁丝','刀片刺铁丝网','刀片铁丝网','螺丝','膨胀螺丝','电锤','钻头','钻花','润丰水泥','水泥','自喷漆','白胶漆','油漆','铁丝','20米插板','插板','火钳','水地漏','20取送器','取送器','角码','漏保','空开','砖','焊条','灯泡','灯头灯泡','钢卷尺','管剪','25热水管','20冷水管','20冷水','25双热弯','25球阀','20弯头外丝','20直接内丝','直接','5个直接','丝牙直接pcr','20铁盖帽','15铁堵帽','60铁球阀','生胶带','粘胶带','转换头','13号套筒','割草机刀片','割草机钢丝盘','割草机打草头','大草绳','热荣机','角磨机支架','东成角磨机','监控千兆摸单纤','水龙头','龙头','胶带','电线','插座','开关','合页','把手','阀门','接头','砂纸','磨光','剥线钳','多用螺丝刀','螺丝刀','水管','热水管','冷水管','弯头','球阀','三通','堵头','生料带','膨胀管','自攻螺丝','钉子','锤子','扳手','钳子','起子','电钻','切割机','角磨机','电焊条','铁钉','铁丝网','围栏','钢管','方钢','角铁','扁铁','圆钢','彩钢瓦','树脂瓦','石棉瓦','沙子','碎石','红砖','空心砖','水泥钉','玻璃胶','结构胶','发泡胶','防水胶','乳胶漆','墙漆','涂料','刨子','方条'],
+        '办公耗材': ['A4','A3','A4纸','A3纸','碳粉','墨水','墨盒','硒鼓','粉盒','打印','打印纸','复印','复印纸','纸张','线信纸','信纸','收据','大收据','小收据','收货单大','收货单小','收货单','会议桌牌','桌牌','科室牌','证件照','照片费','照片','校卡','老师工作牌','工作牌','教职工工作卡','工作卡','全校学生校卡','学生校服定制校徽','校徽','学前班教材','教材','课本','图书馆彩色标','彩色标','u盘','U盘','笔','记号笔','圆珠笔','中性笔','铅笔','钢笔','白板笔','粉笔','订书机','订书针','标签','液体胶水','胶水','剪刀','文件夹','档案袋','回形针','长尾夹','尺子','直尺','橡皮','修正带','笔记本','会议记录本','奖状','证书'],
+        '体育用品': ['篮球','羽毛球','跳绳','乒乓球','方形乒乓球拍网','可卡羽拍','打气筒','哨子','篮球网丝','球拍','羽拍','乒乓球拍','足球','排球','毽子','呼啦圈','秒表','口哨','体育器材'],
+        '家具设备': ['冰柜','推车','折叠桌','5号女宿舍鞋架','鞋架','冰箱','消毒柜','洗衣机','风扇','空调','电视','床','桌','椅','柜','架','沙发','和面机','压面机','绞肉机','电磁炉','灶','蒸饭车','烤箱','微波炉','电脑','打印机','投影仪','饮水机','热水器','货架','文件柜','办公桌','会议桌','学生桌','课桌','凳子'],
+        '医药': ['草药','尼门医药费','医药费','药品','药','创可贴','体温计','眼镜'],
+        '服务费用': ['报名期间餐费','整理数据餐费','教师节聚餐','中秋节聚餐鸭子','晚点','补胎','修轮胎','焊接水管','请水电工增加水龙头','学校围墙上架','内站台费用','缝制学生校徽','到南温坝学校交流','快递费','运费','教室','设刀片网','聚餐','餐费','工资','人工费','维修费','安装费','加工费','运输费','快递','邮寄','话费','教师工作服运费']
+    };
+    // 同义词合并，避免同一物品重复出现
+    var MFIN_WORD_ALIAS = {
+        '番茄': '西红柿', '马铃薯': '洋芋', '土豆': '洋芋',
+        '芫荽': '香菜', '西芹': '芹菜',
+        '蒜': '大蒜', '蒜头': '大蒜', '青蒜': '大蒜',
+        '红萝卜': '胡萝卜', '萝卜': '白萝卜',
+        '小卖瓜': '小瓜', '洗衣服': '洗衣粉',
+        '大锅底料': '火锅底料', '水豆皮': '豆皮', '围腰': '围裙'
+    };
+    var MFIN_ITEM_IGNORE = ['鲍鑫恩'];
+    // 办公耗材即使本学期没有发生，也保留常用项供直接点选
+    var MFIN_COMMON_OFFICE = ['A4','A3','碳粉','墨水','墨盒','硒鼓','打印纸','笔','记号笔','订书机','订书针','标签','液体胶水','剪刀','文件夹','档案袋','回形针','长尾夹'];
+    var MFIN_ITEM_MAP = {};
+    Object.keys(MFIN_ITEM_LIB).forEach(function (cat) {
+        MFIN_ITEM_LIB[cat].forEach(function (w) { MFIN_ITEM_MAP[w] = cat; });
+    });
+    var MFIN_ATOMS = Object.keys(MFIN_ITEM_MAP).filter(function (w) { return w.length >= 2; }).sort(function (a, b) { return b.length - a.length; });
+    function mfinStripQty(s) {
+        s = s.replace(/^(\d+(?:\.\d+)?)(桶|袋|斤|个|卷|套|对|张|箱|包|件|瓶|升|只|把|米|公斤|千克|克)\s*/, '');
+        s = s.replace(/(\d+(?:\.\d+)?)(桶|袋|斤|个|卷|套|对|张|箱|包|件|瓶|升|只|把|米|公斤|千克|克)\s*$/, '');
+        return $.trim(s);
+    }
+    function mfinCanonicalWord(w) {
+        var s = $.trim(String(w || '')).replace(/\s+/g, '');
+        s = mfinStripQty(s);
+        var key = s.replace(/[\s，。、；：,.!?！？;:'"“”‘’（）()【】\[\]<>《》·\-—_/\\|#]+/g, '');
+        if (MFIN_WORD_ALIAS[key]) return MFIN_WORD_ALIAS[key];
+        return s || key;
+    }
+    function mfinWordKey(w) {
+        return mfinCanonicalWord(w).replace(/\s+/g, '').toLowerCase();
+    }
+    // 智能拆分：无空格连写的内容也能拆成单个物品
+    function mfinSegmentToken(raw) {
+        var s = mfinCanonicalWord(raw);
+        if (!s) return [];
+        if (MFIN_ITEM_MAP[s]) return [s];
+        if (MFIN_ITEM_IGNORE.indexOf(s) >= 0) return [];
+        var out = [], i = 0, covered = 0;
+        while (i < s.length) {
+            var hit = null;
+            for (var a = 0; a < MFIN_ATOMS.length; a++) {
+                var w = MFIN_ATOMS[a];
+                if (s.indexOf(w, i) === i) { hit = w; break; }
+            }
+            if (hit) { out.push(hit); covered += hit.length; i += hit.length; }
+            else i++;
+        }
+        if (out.length && covered >= s.length * 0.5) return out;
+        var best = '';
+        for (var w2 in MFIN_ITEM_MAP) {
+            if (w2.length >= 2 && s.indexOf(w2) >= 0 && w2.length > best.length) best = w2;
+        }
+        return best ? [best] : [];
+    }
+    // 读取历史支出事项，拆分、去重、按类别归组，组内按字数排序
+    function expenseWordGroups() {
+        var all = SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || [];
+        var counts = {}, order = [];
+        all.forEach(function (r) {
+            var txt = $.trim(r.remark || '');
+            if (!txt) return;
+            txt.split(/[\s,，、;；/／|:：]+/).forEach(function (raw) {
+                mfinSegmentToken(raw).forEach(function (w) {
+                    var k = mfinWordKey(w);
+                    if (!k) return;
+                    if (counts[k] === undefined) { counts[k] = 0; order.push(w); }
+                    counts[k]++;
+                });
+            });
+        });
+        var groups = Object.keys(MFIN_ITEM_LIB).map(function (cat) { return { name: cat, words: [] }; });
+        var byName = {};
+        groups.forEach(function (g) { byName[g.name] = g; });
+        order.forEach(function (w) {
+            var cat = MFIN_ITEM_MAP[w];
+            if (cat && byName[cat]) byName[cat].words.push(w);
+        });
+        var officeGroup = byName['办公耗材'];
+        if (officeGroup && all.length) {
+            MFIN_COMMON_OFFICE.forEach(function (w) {
+                if (officeGroup.words.indexOf(w) < 0) {
+                    officeGroup.words.push(w);
+                    if (counts[mfinWordKey(w)] === undefined) counts[mfinWordKey(w)] = 0;
+                }
+            });
+        }
+        groups.forEach(function (g) {
+            g.words.sort(function (a, b) {
+                if (a.length !== b.length) return a.length - b.length;
+                var ca = counts[mfinWordKey(a)], cb = counts[mfinWordKey(b)];
+                if (ca !== cb) return cb - ca;
+                return a.localeCompare(b, 'zh-CN');
+            });
+        });
+        return groups.filter(function (g) { return g.words.length; });
+    }
+    function appendRemarkWord(v) {
+        v = mfinCanonicalWord(v);
+        if (!v) return;
+        var cur = $.trim($('#mfin-remark').val());
+        if (!cur) { $('#mfin-remark').val(v); return; }
+        var keys = cur.split(/[\s,，、;；/／|:：]+/).map(mfinWordKey);
+        if (keys.indexOf(mfinWordKey(v)) >= 0) return;
+        $('#mfin-remark').val(cur + ' ' + v);
+    }
+    function renderRemarkOptions(kind) {
+        var $box = $('#mfin-remark-suggests');
+        if (kind !== 'expense') { $box.hide().empty(); return; }
+        var groups = expenseWordGroups();
+        if (!groups.length) { $box.hide().empty(); return; }
+        var html = '<div class="mfin-item-panel"><div class="mfin-item-panel-head">常用支出项<span>自动识别 · 按类别归组</span></div><div class="mfin-item-groups">';
+        groups.forEach(function (g) {
+            html += '<div class="mfin-item-group"><span class="mfin-item-group-title">' + esc(g.name) + '</span><div class="mfin-item-chips">';
+            g.words.forEach(function (v) {
+                html += '<button type="button" class="mfin-project-chip" title="' + esc(v) + '" data-item="' + esc(v) + '">' + esc(v) + '</button>';
+            });
+            html += '</div></div>';
+        });
+        html += '</div></div>';
+        $box.html(html).css('display', 'block');
+    }
+    $('#mfin-remark-suggests').on('click', '.mfin-project-chip', function () {
+        appendRemarkWord($(this).attr('data-item'));
+    });
+
+    function openAdd(kind) {
+        if (!currentTerm) { SJ.Utils.alert('请先选择学期', 'warning'); return; }
+        editing = { kind: kind, id: null, rec: null };
+        var isIncome = (kind === 'income');
+        $('#mfin-modal-title').text(isIncome ? '新增其他来款' : '新增支出');
+        $('#mfin-project-label').text(isIncome ? '来款项目' : '经费归属');
+        $('#mfin-remark-label').text(isIncome ? '备注' : '支出项目');
+        $('#mfin-note-row').toggle(!isIncome);
+        $('#mfin-project').attr('placeholder', isIncome ? '填写来款项目' : '填写经费归属');
+        $('#mfinModal .modal-dialog').toggleClass('modal-xl', !isIncome);
+        renderProjectSuggests(kind);
+        renderRemarkOptions(kind);
+
+        // 默认日期：按月视图取该月1日；综合视图取今天（不在学期内则取开学月1日）
+        $('#mfin-date').val(defaultEntryDate());
+        $('#mfin-counterparty').val('');
+        $('#mfin-project').val('');
+        $('#mfin-amount').val('');
+        $('#mfin-operator').val('');
+        $('#mfin-remark').val('');
+        $('#mfin-note').val('');
+        draftItems = [];
+        draftAttachments = [];
+        renderDraftItemsM();
+        renderDraftAttachmentsM();
+        ensureModal().show();
+    }
+
+    function openEdit(kind, id) {
+        var key = (kind === 'income') ? SJ.KEYS.MEAL_FIN_INCOME : SJ.KEYS.MEAL_FIN_EXPENSE;
+        var arr = SJ.Dao.list(key) || [];
+        var rec = arr.find(function (r) { return r.id === id; });
+        if (!rec) { SJ.Utils.alert('记录不存在，可能已被删除', 'warning'); renderBody(); return; }
+        editing = { kind: kind, id: id, rec: rec };
+        var isIncome = (kind === 'income');
+        $('#mfin-modal-title').text(isIncome ? '编辑其他来款' : '编辑支出');
+        $('#mfin-project-label').text(isIncome ? '来款项目' : '经费归属');
+        $('#mfin-remark-label').text(isIncome ? '备注' : '支出项目');
+        $('#mfin-note-row').toggle(!isIncome);
+        $('#mfin-project').attr('placeholder', isIncome ? '填写来款项目' : '填写经费归属');
+        $('#mfinModal .modal-dialog').toggleClass('modal-xl', !isIncome);
+        renderProjectSuggests(kind);
+        renderRemarkOptions(kind);
+        $('#mfin-date').val(rec.date || '');
+        $('#mfin-counterparty').val(rec.counterparty || '');
+        $('#mfin-project').val(rec.project || '');
+        $('#mfin-amount').val(rec.amount != null ? rec.amount : '');
+        $('#mfin-operator').val(rec.operator || '');
+        $('#mfin-remark').val(rec.remark || '');
+        $('#mfin-note').val(rec.note || '');
+        draftItems = defItems(rec).map(function (it) {
+            return { name: it.name || '', qty: round2(it.qty), price: round2(it.price), amount: round2(it.amount) };
+        });
+        draftAttachments = defAttachments(rec).map(function (a) {
+            return { id: a.id || '', name: a.name || '', type: a.type || '', size: round2(a.size) || 0 };
+        });
+        renderDraftItemsM();
+        renderDraftAttachmentsM();
+        ensureModal().show();
+    }
+
+    function persistFromModal() {
+        if (!editing) return;
+        var date = $.trim($('#mfin-date').val());
+        var project = $.trim($('#mfin-project').val());
+        var amount = round2($('#mfin-amount').val());
+        var remark = $.trim($('#mfin-remark').val());
+        var note = (editing.kind === 'expense') ? $.trim($('#mfin-note').val()) : '';
+
+        if (!date) { SJ.Utils.alert('请填写日期', 'warning'); return; }
+        if (!project) { SJ.Utils.alert('请填写' + (editing.kind === 'income' ? '来款项目' : '经费归属'), 'warning'); return; }
+        if (!(amount > 0)) { SJ.Utils.alert('金额必须大于0', 'warning'); return; }
+
+        // 日期月份：按月查看限所选月份；综合视图允许本学期任一月份。假期月份统一计入开学当月
+        var dm = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(date);
+        if (!dm) { SJ.Utils.alert('日期格式不正确', 'warning'); return; }
+        var dateMonth = parseInt(dm[2], 10);
+        var selMonth = parseInt(state.month, 10) || 0;
+        var rule = holidayRule(currentTerm);
+        var allowMonths = (selMonth === 0)
+            ? months.concat(rule.holidayMonths)
+            : [selMonth].concat(selMonth === rule.openingMonth ? rule.holidayMonths : []);
+        if (allowMonths.indexOf(dateMonth) < 0) {
+            var tip = (selMonth === 0)
+                ? '该日期不在本学期范围内，可填 ' + months.join('、') + ' 月或假期 ' + rule.holidayMonths.join('、') + ' 月的日期'
+                : '日期月份与所选月份不一致，请改为' + selMonth + ' 月内的日期';
+            if (selMonth === rule.openingMonth) tip += '（或 ' + rule.holidayMonths.join('、') + ' 月' + rule.holidayName + '日期，将计入 ' + selMonth + ' 月）';
+            SJ.Utils.alert(tip, 'warning'); return;
+        }
+
+        // 校验公历年与学期一致（按日期实际月份核算，假期月份取开学前一年）
+        var expY = termYearOf(dateMonth);
+        if (parseInt(dm[1], 10) !== expY) {
+            SJ.Utils.alert('日期年份应为 ' + expY + ' 年', 'warning'); return;
+        }
+
+        // 记录归属月份：假期月份并入开学首月
+        var bookMonth = (rule.holidayMonths.indexOf(dateMonth) >= 0 && months.indexOf(dateMonth) < 0)
+            ? rule.openingMonth : dateMonth;
+
+        var key = (editing.kind === 'income') ? SJ.KEYS.MEAL_FIN_INCOME : SJ.KEYS.MEAL_FIN_EXPENSE;
+        var arr = SJ.Dao.list(key) || [];
+        var now = new Date().toISOString();
+        var counterparty = $.trim($('#mfin-counterparty').val());
+        var operator = $.trim($('#mfin-operator').val());
+        var operatorId = '';
+        if (operator) {
+            var tMatch = teacherOptionsM().filter(function (t) { return (t.name || '') === operator; })[0];
+            if (tMatch) operatorId = String(tMatch.id);
+        }
+        syncDraftItemsM();
+        var cleanItems = draftItems.map(function (it) {
+            var amt = round2(it.amount);
+            if (!(amt > 0) && round2(it.qty) > 0 && round2(it.price) > 0) amt = round2(round2(it.qty) * round2(it.price));
+            return { name: it.name || '', qty: round2(it.qty), price: round2(it.price), amount: amt };
+        }).filter(function (it) { return it.name || it.amount > 0; });
+        var cleanAttach = draftAttachments.map(function (a) { return { id: a.id || '', name: a.name || '', type: a.type || '', size: round2(a.size) || 0 }; });
+        if (editing.id) {
+            for (var i = 0; i < arr.length; i++) {
+                if (arr[i].id === editing.id) {
+                    arr[i].date = date;
+                    arr[i].month = bookMonth;
+                    arr[i].project = project;
+                    arr[i].amount = amount;
+                    arr[i].remark = remark;
+                    arr[i].note = note;
+                    arr[i].counterparty = counterparty;
+                    arr[i].operator = operator;
+                    arr[i].operatorId = operatorId;
+                    arr[i].items = cleanItems;
+                    arr[i].attachments = cleanAttach;
+                    arr[i].updatedAt = now;
+                    break;
+                }
+            }
+        } else {
+            arr.push({
+                id: uid(),
+                term: currentTerm,
+                month: bookMonth,
+                date: date,
+                project: project,
+                amount: amount,
+                remark: remark,
+                note: note,
+                counterparty: counterparty,
+                operator: operator,
+                operatorId: operatorId,
+                items: cleanItems,
+                attachments: cleanAttach,
+                createdAt: now,
+                updatedAt: now
+            });
+        }
+        SJ.Dao.save(key, arr);
+        mfinModal.hide();
+        renderBody();
+        SJ.Utils.alert('保存成功', 'success');
+    }
+
+    function deleteCurrent() {
+        if (!editing || !editing.id) return;
+        var kindLbl = (editing.kind === 'income') ? '其他来款' : '支出';
+        SJ.Utils.confirm('确定删除该' + kindLbl + '记录吗？', function () {
+            var key = (editing.kind === 'income') ? SJ.KEYS.MEAL_FIN_INCOME : SJ.KEYS.MEAL_FIN_EXPENSE;
+            SJ.Dao.remove(key, editing.id);
+            mfinModal.hide();
+            renderBody();
+            SJ.Utils.alert('已删除', 'success');
+        });
+    }
+
+
+    // ========== Excel 导出 ==========
+    // 按单元格内容与列宽估算行高（兼容合并单元格），避免自动换行后文字被遮挡
+    function autoFitRowHeights(ws, cols, rowsN) {
+        if (!ws || !XLSX || !XLSX.utils || !XLSX.utils.encode_cell) return;
+        var widths = [];
+        for (var c = 0; c < cols; c++) {
+            var col = ws['!cols'] && ws['!cols'][c];
+            widths.push(Math.max(4, (col && (col.wch || col.width)) || 10));
+        }
+        // Excel 列宽(wch) 换算为像素，用于按实际文字宽度计算换行行数
+        var colPx = widths.map(function (w) { return Math.max(30, Math.round(w * 7 + 5)); });
+        var spanPx = {};
+        (ws['!merges'] || []).forEach(function (mg) {
+            var total = 0;
+            for (var cc = mg.s.c; cc <= mg.e.c; cc++) total += colPx[cc] || 70;
+            for (var rr = mg.s.r; rr <= mg.e.r; rr++) {
+                for (var cc2 = mg.s.c; cc2 <= mg.e.c; cc2++) spanPx[rr + '_' + cc2] = -1;
+            }
+            spanPx[mg.s.r + '_' + mg.s.c] = Math.max(30, total - 4);
+        });
+        var mctx = null;
+        try { mctx = document.createElement('canvas').getContext('2d'); } catch (e) { mctx = null; }
+        function measurePx(s, sz, bold) {
+            // Excel 字号单位是 pt，canvas 需要 px（1pt ≈ 1.333px）
+            var fontPx = Math.round(sz * 4 / 3);
+            if (!mctx) return s.length * fontPx * 0.95;
+            mctx.font = (bold ? 'bold ' : '') + fontPx + 'px "等线","DengXian","Microsoft YaHei",SimSun,sans-serif';
+            return mctx.measureText(s).width;
+        }
+        ws['!rows'] = ws['!rows'] || [];
+        for (var r = 0; r < rowsN; r++) {
+            // 标题行、表头行固定高度，避免表头被误判换行
+            if (r <= 1) {
+                ws['!rows'][r] = { hpt: r === 0 ? 34 : 25 };
+                continue;
+            }
+            var needPt = 0;
+            for (var col2 = 0; col2 < cols; col2++) {
+                var key = r + '_' + col2;
+                if (spanPx[key] === -1) continue;
+                var avail = spanPx[key] || Math.max(30, colPx[col2] - 4);
+                var cell = ws[XLSX.utils.encode_cell({ r: r, c: col2 })];
+                var txt = (cell && cell.v != null) ? String(cell.v) : '';
+                if (!txt) continue;
+                var cellSz = (cell.s && cell.s.font && cell.s.font.sz) || 14;
+                var cellBold = !!(cell.s && cell.s.font && cell.s.font.bold);
+                var lines = 0;
+                txt.split('\n').forEach(function (seg) {
+                    lines += Math.max(1, Math.ceil(measurePx(seg, cellSz, cellBold) / avail));
+                });
+                needPt = Math.max(needPt, lines * cellSz * 1.35);
+            }
+            var hpt = Math.max(20, Math.round(needPt + 4));
+            if (r >= rowsN - 2) hpt = Math.max(28, hpt);
+            ws['!rows'][r] = { hpt: Math.min(hpt, 300) };
+        }
+    }
+
+    // 汇总行：合并单元格改为左对齐
+    function setCellLeftAlign(ws, r, c) {
+        var cell = ws[XLSX.utils.encode_cell({ r: r, c: c })];
+        if (!cell || !cell.s) return;
+        var ns = {};
+        for (var k in cell.s) ns[k] = cell.s[k];
+        ns.alignment = {};
+        for (var ak in (cell.s.alignment || {})) ns.alignment[ak] = cell.s.alignment[ak];
+        ns.alignment.horizontal = 'left';
+        ns.alignment.vertical = 'center';
+        ns.alignment.wrapText = true;
+        cell.s = ns;
+    }
+
+    // 仅覆盖指定列数据单元格的字号，保留原有对齐、边框等样式
+    function setColumnFontSize(ws, colIdx, startRow, endRow, sz) {
+        for (var r = startRow; r < endRow; r++) {
+            var cell = ws[XLSX.utils.encode_cell({ r: r, c: colIdx })];
+            if (!cell || !cell.s) continue;
+            var ns = {};
+            for (var k in cell.s) ns[k] = cell.s[k];
+            ns.font = {};
+            for (var fk in (cell.s.font || {})) ns.font[fk] = cell.s.font[fk];
+            ns.font.sz = sz;
+            ns.alignment = {};
+            for (var ak in (cell.s.alignment || {})) ns.alignment[ak] = cell.s.alignment[ak];
+            ns.alignment.wrapText = true;
+            cell.s = ns;
+        }
+    }
+
+    function buildMonthSheet(m) {
+        var mfTotal = mealFeePaidTotal(m);
+        var mfCount = mealFeeDetailCount(m);
+        var jbTotal = isTermOpeningMonth(m) ? jiaobaoPaidTotal() : 0;
+        var jbCount = isTermOpeningMonth(m) ? jiaobaoPaidCount() : 0;
+        var incomes = listIncome(m);
+        var expenses = listExpense(m);
+        var otherIncomeTotal = 0;
+        incomes.forEach(function (r) { otherIncomeTotal += round2(r.amount); });
+        otherIncomeTotal = round2(otherIncomeTotal);
+        var totalIncome = round2(mfTotal + jbTotal + otherIncomeTotal);
+        var totalExpense = 0;
+        expenses.forEach(function (r) { totalExpense += round2(r.amount); });
+        totalExpense = round2(totalExpense);
+        var balance = round2(totalIncome - totalExpense);
+
+        var COLS = 8;
+        var aoa = [];
+        var summaryMerges = []; // 合计/结余行：A/B/C 合并展示标签
+        function ensureRow(idx) {
+            while (aoa.length <= idx) aoa.push(new Array(COLS).fill(''));
+        }
+        ensureRow(0);
+        aoa[0][0] = ExcelExport.buildExportTitle(currentTerm, m + '月份伙食费收支明细表');
+        ensureRow(1);
+        var r = 1;
+        aoa[r] = ['序号', '日期', '经费归属', '往来对象', '金额（元）', '经办人', '支出项目', '备注']; r++;
+        expenses.forEach(function (it, idx) {
+            ensureRow(r);
+            aoa[r] = [idx + 1, fmtDatePlain(it.date), it.project || '', it.counterparty || '',
+                round2(it.amount), it.operator || '', it.remark || '', it.note || ''];
+            r++;
+            // 多明细：主行下挂子行（品名/数量/单价/金额）
+            defItems(it).forEach(function (di) {
+                ensureRow(r);
+                var qty = round2(di.qty), price = round2(di.price);
+                aoa[r] = ['', '', '　└ ' + (di.name || '明细') + (qty > 0 ? '（' + qty + (di.unit || '') + '）' : ''), '',
+                    itemAmount(di), '', price > 0 ? ('单价 ' + fmtMoney(price)) : '', ''];
+                r++;
+            });
+        });
+
+        // 底部收支汇总（不设表头，直接逐行显示）
+        r++;
+        var sumLines = ['伙食费已缴（' + mfCount + '人）：' + fmtMoney(mfTotal) + ' 元'];
+        if (isTermOpeningMonth(m)) sumLines.push('报名费已缴（' + jbCount + '人）：' + fmtMoney(jbTotal) + ' 元');
+        sumLines.push('其他来款：' + fmtMoney(otherIncomeTotal) + ' 元');
+        sumLines.push('总来款：' + fmtMoney(totalIncome) + ' 元');
+        sumLines.push('总支出：' + fmtMoney(totalExpense) + ' 元');
+        sumLines.push((balance >= 0 ? '结余' : '赤字') + '：' + fmtMoney(Math.abs(balance)) + ' 元');
+        var sumStart = r;
+        sumLines.forEach(function (line) {
+            ensureRow(r);
+            aoa[r] = [line, '', '', '', '', '', '', '', ''];
+            summaryMerges.push({ s: { r: r, c: 0 }, e: { r: r, c: COLS - 1 } });
+            r++;
+        });
+        var sumEnd = r;
+
+        // 落款：空行 → 签字行 → 校名 → 日期
+        var dataEndRow = aoa.length;
+        var foot = ExcelExport.appendFooterRows(aoa, COLS, schoolName, { sigColB: 5, sigColBEnd: 7 });
+
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }].concat(summaryMerges, foot.merges);
+        var autoCols = ExcelExport.autoColWidths(aoa, 1, dataEndRow);
+        // 列宽：序号/日期/经费归属/往来对象/金额/经办人固定，支出项目宽，备注自适应
+        ws['!cols'] = [
+            { wch: 6.11 }, { wch: 9.89 }, { wch: 14 }, { wch: 13 },
+            { wch: 13.78 }, { wch: 11 }, { wch: 40 },
+            { wch: Math.max(7.22, (autoCols[7] && autoCols[7].wch) || 0) }
+        ];
+        // 统一样式：前两行为标题/表头，其余为数据（含分段小计行）；落款区由 helper 处理
+        ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { hasFooter: true, sigColB: 5, sigColBEnd: 7 });
+        for (var sr = sumStart; sr < sumEnd; sr++) setCellLeftAlign(ws, sr, 0);
+        setColumnFontSize(ws, 6, 2, dataEndRow, 12);
+        autoFitRowHeights(ws, COLS, aoa.length);
+        return { ws: ws, sheetName: m + '月' };
+    }
+
+    function exportExcel() {
+        if (!currentTerm) { SJ.Utils.alert('请先选择学期', 'warning'); return; }
+        var mode = $('#mfin-export-mode').val() || 'all';
+        var viewMonth = parseInt(state.month, 10) || 0;
+        var wb = XLSX.utils.book_new();
+        var months;
+        if (mode === 'bymonth' || viewMonth === 0) {
+            months = termMonths(currentTerm);
+        } else {
+            months = [viewMonth];
+        }
+        // 无任何收缴/收支记录时禁止导出空表
+        var hasData = months.some(function (m) {
+            return listIncome(m).length || listExpense(m).length ||
+                mealFeeDetailCount(m) > 0 || (isTermOpeningMonth(m) && jiaobaoPaidCount() > 0);
+        });
+        if (!hasData) { SJ.Utils.alert('当前学期暂无伙食费收支数据，无法导出', 'warning'); return; }
+        months.forEach(function (m) {
+            var res = buildMonthSheet(m);
+            XLSX.utils.book_append_sheet(wb, res.ws, res.sheetName);
+        });
+        var label = months.length > 1 ? '伙食费收支明细（全学期）' : (months[0] + '月伙食费收支明细');
+        var fileName = ExcelExport.makeFileName(currentTerm, label, '导出');
+        ExcelExport.saveWorkbook(wb, fileName);
+        SJ.Utils.alert('导出成功', 'success');
+    }
+
+
+    // ========== 下载导入模板（仅支出）==========
+    function downloadTemplate() {
+        if (!currentTerm) { SJ.Utils.alert('请先选择学期', 'warning'); return; }
+        var mode = $('#mfin-export-mode').val() || 'all';
+        var viewMonth = parseInt(state.month, 10) || 0;
+        var months = (mode === 'bymonth' || viewMonth === 0) ? termMonths(currentTerm) : [viewMonth];
+        var tplRule = holidayRule(currentTerm);
+        function buildSheet(headers, title, exampleRows) {
+            var COLS = headers.length;
+            var aoa = [];
+            function ensureRow(idx) {
+                while (aoa.length <= idx) aoa.push(new Array(COLS).fill(''));
+            }
+            ensureRow(0); aoa[0][0] = title;
+            ensureRow(1); for (var c = 0; c < COLS; c++) aoa[1][c] = headers[c];
+            (exampleRows || []).forEach(function (er, ei) {
+                ensureRow(2 + ei);
+                for (var ce = 0; ce < COLS; ce++) aoa[2 + ei][ce] = er[ce] != null ? er[ce] : '';
+            });
+            var ws = XLSX.utils.aoa_to_sheet(aoa);
+            ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }];
+            var autoCols = ExcelExport.autoColWidths(aoa, 1);
+            ws['!cols'] = [
+                { wch: 6.11 }, { wch: 9.89 }, { wch: 11.22 }, { wch: 13.78 }, { wch: 88 },
+                { wch: Math.max(7.22, (autoCols[5] && autoCols[5].wch) || 0) }
+            ];
+            ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { hasFooter: false });
+            setColumnFontSize(ws, 4, 2, aoa.length, 12);
+            autoFitRowHeights(ws, COLS, aoa.length);
+            return ws;
+        }
+        var wb = XLSX.utils.book_new();
+        months.forEach(function (m) {
+            var isOpeningMonth = (m === tplRule.openingMonth);
+            var expenseHeaders = ['序号', '日期', '经费归属', '金额(元)', '支出项目', '备注'];
+            var expenseExamples = [[1, m + '月1日', '伙食费经费', 300, '92#汽油（示例行：导入前请删除）', '']];
+            if (isOpeningMonth) {
+                tplRule.holidayMonths.forEach(function (hm, hi) {
+                    expenseExamples.push([hi + 2, hm + '月10日', '伙食费经费', 100, '假期采购（示例行：' + tplRule.holidayName + hm + '月收支计入' + m + '月，导入前请删除）', '']);
+                });
+            }
+            var expenseTitle = ExcelExport.buildExportTitle(currentTerm, m + '月份伙食费收支支出');
+            var prefix = months.length > 1 ? (m + '月') : '';
+            XLSX.utils.book_append_sheet(wb, buildSheet(expenseHeaders, expenseTitle, expenseExamples), (prefix + '支出').substring(0, 31));
+        });
+
+        var label = months.length > 1 ? '伙食费收支（全学期）' : (months[0] + '月伙食费收支');
+        var fileName = ExcelExport.makeFileName(currentTerm, label, '模板');
+        ExcelExport.saveWorkbook(wb, fileName);
+        SJ.Utils.alert('模板已下载', 'info');
+    }
+
+
+    // ========== Excel 导入（解析→预览 →落库）==========
+    var importModalEl = document.getElementById('mfinImportModal');
+    var importModal = new bootstrap.Modal(importModalEl);
+    var importPlan = null; // { items: [...], addCnt, skipCnt, errors: [...] }
+
+
+    // 日期解析：支持Date 对象 / Excel 序列号/ "M月D日号" / "M期 / "M-D" / "M/D" / "M.D" / "YYYY-MM-DD" / "YYYY/M/D" / "YYYY.M.D"
+
+    // 返回 { date:'YYYY-MM-DD', month, day, year } 成null
+    function parseImportDate(raw) {
+        if (raw == null || raw === '') return null;
+
+        // Date 对象
+        if (raw instanceof Date) {
+            var yy = termYearOf(raw.getMonth() + 1);
+            var mm = raw.getMonth() + 1, dd = raw.getDate();
+            return { date: yy + '-' + pad2(mm) + '-' + pad2(dd), month: mm, day: dd, year: yy };
+        }
+
+        // 数字（Excel 日期序列号）→JS Date
+        if (typeof raw === 'number' && raw > 0 && raw < 200000) {
+            var epoch = new Date(Date.UTC(1899, 11, 30));
+            var dt = new Date(epoch.getTime() + raw * 24 * 60 * 60 * 1000);
+            return parseImportDate(dt);
+        }
+        var s = String(raw).trim();
+        if (!s) return null;
+
+        // "YYYY-MM-DD" / "YYYY/M/D" / "YYYY.M.D"
+        var m1 = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s);
+        if (m1) {
+            var y1 = parseInt(m1[1], 10), mo1 = parseInt(m1[2], 10), d1 = parseInt(m1[3], 10);
+            return { date: y1 + '-' + pad2(mo1) + '-' + pad2(d1), month: mo1, day: d1, year: y1 };
+        }
+
+        // "M月D日" / "M月D号"
+        var m2 = /(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/.exec(s);
+        if (m2) {
+            var mo2 = parseInt(m2[1], 10), d2 = parseInt(m2[2], 10);
+            var y2 = termYearOf(mo2);
+            return { date: y2 + '-' + pad2(mo2) + '-' + pad2(d2), month: mo2, day: d2, year: y2 };
+        }
+
+        // "M期"（仅月份，日默认1日）
+        var m2b = /^(\d{1,2})\s*期/.exec(s);
+        if (m2b) {
+            var moB = parseInt(m2b[1], 10);
+            var yB = termYearOf(moB);
+            return { date: yB + '-' + pad2(moB) + '-01', month: moB, day: 1, year: yB };
+        }
+
+        // "M月" / "M月份"（仅月份，日默认1日）
+        var m2c = /^(\d{1,2})\s*月(?:份)?$/.exec(s);
+        if (m2c) {
+            var moC = parseInt(m2c[1], 10);
+            var yC = termYearOf(moC);
+            return { date: yC + '-' + pad2(moC) + '-01', month: moC, day: 1, year: yC };
+        }
+
+        // "M-D" / "M/D" / "M.D"
+        var m3 = /^(\d{1,2})[/.-](\d{1,2})$/.exec(s);
+        if (m3) {
+            var mo3 = parseInt(m3[1], 10), d3 = parseInt(m3[2], 10);
+            var y3 = termYearOf(mo3);
+            return { date: y3 + '-' + pad2(mo3) + '-' + pad2(d3), month: mo3, day: d3, year: y3 };
+        }
+        return null;
+    }
+
+    function parseImportFile(file) {
+        var reader = new FileReader();
+        reader.onerror = function () { try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e) { alert('文件读取失败，请重试'); } };
+        reader.onload = function (e) {
+            try {
+                var data = new Uint8Array(e.target.result);
+                var wb = XLSX.read(data, { type: 'array' });
+                var allRows = [];
+                wb.SheetNames.forEach(function (sheetName) {
+                    var sheet = wb.Sheets[sheetName];
+                    if (!sheet) return;
+                    var aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+                    // 按Sheet 名判定默认类型：同来款"/"收入"→来款，同支出"→支出
+                    var defaultKind = 'expense';
+                    if (sheetName.indexOf('来款') >= 0 || sheetName.indexOf('收入') >= 0) defaultKind = 'income';
+                    allRows = allRows.concat(parseSheetRows(aoa, defaultKind));
+                });
+                if (allRows.length === 0) {
+                    SJ.Utils.alert('未解析到有效数据，请使用系统模板', 'warning');
+                    return;
+                }
+                buildImportPlan(allRows);
+            } catch (err) {
+                SJ.Utils.alert('导入失败：解析Excel出错 - ' + err.message, 'error');
+            }
+        };
+        reader.onerror = function () { SJ.Utils.alert('导入失败：读取文件失败', 'error'); };
+        reader.readAsArrayBuffer(file);
+    }
+
+    // 金额解析：兼容数字、「1,234.50」、「￥1,200元」、全角符号等；无法识别返回 ok:false
+    function parseImportAmount(raw) {
+        if (raw == null || raw === '') return { ok: false, empty: true };
+        if (typeof raw === 'number') {
+            return isFinite(raw) ? { ok: true, value: round2(raw) } : { ok: false };
+        }
+        var s = String(raw).replace(/[￥¥元圆]/g, '').replace(/[,，\s]/g, '')
+            .replace(/（/g, '(').replace(/）/g, ')').trim();
+        if (!s) return { ok: false, empty: true };
+        var neg = /^\(.*\)$/.test(s);
+        if (neg) s = s.slice(1, -1);
+        var n = parseFloat(s);
+        if (!isFinite(n)) return { ok: false };
+        return { ok: true, value: round2(neg ? -n : n) };
+    }
+
+
+    // 解析单个 Sheet 数据行；同一 Sheet 内若出现多段表头（如导出文件的来款段+支出段））
+    // 按表头文字切换类型：「来款项目」→来款、「支出项目」→支出
+    function parseSheetRows(aoa, defaultKind) {
+        if (!aoa || !aoa.length) return [];
+        // 表头单元格归一化：去空白、全角括号转半角，兼容「金额(元)」「金额（元）」「金额(元) 」等写法
+        function normHeader(v) {
+            return String(v == null ? '' : v).replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')');
+        }
+        function isHeaderCell(t) {
+            if (!t) return false;
+            return t === '序号' || t === '日期' || t === '时间' || t === '支出项目' || t === '来款项目' ||
+                t === '经费归属' || t === '项目' || t.indexOf('金额') >= 0 || t === '备注' || t === '说明';
+        }
+        var rows = [];
+        var currentKind = defaultKind;
+        var colMap = null;
+
+        for (var i = 0; i < aoa.length; i++) {
+            var row = aoa[i];
+            if (!row) continue;
+
+
+            // 检测是否为表头行
+            var hits = 0, headIdx = {};
+            for (var j = 0; j < row.length; j++) {
+                var t = normHeader(row[j]);
+                if (isHeaderCell(t)) { hits++; headIdx[t] = j; }
+            }
+            if (hits >= 2) {
+                colMap = {};
+                if (headIdx['序号'] !== undefined) colMap.sn = headIdx['序号'];
+                var dateCol = headIdx['日期'] !== undefined ? headIdx['日期'] : headIdx['时间'];
+                if (dateCol !== undefined) colMap.date = dateCol;
+                if (headIdx['经费归属'] !== undefined) {
+                    colMap.project = headIdx['经费归属'];
+                    currentKind = 'expense';
+                    if (headIdx['支出项目'] !== undefined) colMap.remark = headIdx['支出项目'];
+                    if (headIdx['备注'] !== undefined) colMap.note = headIdx['备注'];
+                }
+                else if (headIdx['支出项目'] !== undefined) { colMap.project = headIdx['支出项目']; currentKind = 'expense'; }
+                else if (headIdx['来款项目'] !== undefined) { colMap.project = headIdx['来款项目']; currentKind = 'income'; }
+                else if (headIdx['项目'] !== undefined) colMap.project = headIdx['项目'];
+                // 金额列：取第一个命中「金额」的列（兼容「金额(元)」「金额（元）」「收入金额」「支出金额」）
+                for (var hk in headIdx) {
+                    if (hk.indexOf('金额') >= 0) { colMap.amount = headIdx[hk]; break; }
+                }
+                var remarkCol = headIdx['备注'] !== undefined ? headIdx['备注'] : headIdx['说明'];
+                if (remarkCol !== undefined && colMap.remark === undefined) colMap.remark = remarkCol;
+                continue;
+            }
+            if (!colMap) continue; // 尚未遇到表头
+
+
+            // 跳过空行
+            var isEmpty = row.every(function (c) { return c === '' || c === null || c === undefined; });
+            if (isEmpty) continue;
+
+            // 跳过统计行（序号列或项目列命中关键词，如"合计："一、0月份总来款：14784元）
+            var firstStr = String(row[0] || '');
+            if (STAT_KEYWORDS.some(function (kw) { return firstStr.indexOf(kw) >= 0; })) continue;
+
+            var project = colMap.project !== undefined ? row[colMap.project] : '';
+            if (project == null || String(project).trim() === '') continue;
+            var projStr = String(project);
+            if (STAT_KEYWORDS.some(function (kw) { return projStr.indexOf(kw) >= 0; })) continue;
+            var obj = { kind: currentKind };
+            obj.project = project;
+            if (colMap.date !== undefined) obj.date = row[colMap.date];
+            if (colMap.amount !== undefined) obj.amount = row[colMap.amount];
+            if (colMap.remark !== undefined) obj.remark = row[colMap.remark];
+            if (colMap.note !== undefined) obj.note = row[colMap.note];
+            rows.push(obj);
+        }
+        return rows;
+    }
+
+    function buildImportPlan(rows) {
+        var plan = { items: [], addCnt: 0, skipCnt: 0, statSkip: 0, dupSkip: 0, errors: [] };
+        var validMonths = months;
+        // 与已有记录防重：同一（类型+日期+项目+金额）按出现次数一一对应，避免重复导入导致翻倍记账
+        var existing = {};
+        function existKey(kind, date, project, amount) {
+            return kind + '|' + date + '|' + String(project || '').trim() + '|' + round2(amount);
+        }
+        (SJ.Dao.list(SJ.KEYS.MEAL_FIN_INCOME) || []).forEach(function (r) {
+            if (r.term !== currentTerm) return;
+            var k = existKey('income', r.date || '', r.project, r.amount);
+            existing[k] = (existing[k] || 0) + 1;
+        });
+        (SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || []).forEach(function (r) {
+            if (r.term !== currentTerm) return;
+            var k = existKey('expense', r.date || '', r.project, r.amount);
+            existing[k] = (existing[k] || 0) + 1;
+        });
+        rows.forEach(function (row) {
+            var kind = row.kind;
+            var project = String(row.project || '').trim();
+            if (!project) { plan.skipCnt++; return; }
+
+            // 统计/汇总行静默跳过（如"合计："一、0月份总来款：14784元），不计为错误
+            if (STAT_KEYWORDS.some(function (kw) { return project.indexOf(kw) >= 0; })) {
+                plan.skipCnt++; plan.statSkip++; return;
+            }
+
+            // 跳过模板示例行（备注含示例表或请删除）
+            var remark = String(row.remark || '').trim();
+            var note = String(row.note || '').trim();
+            if (remark.indexOf('示例表') >= 0 || remark.indexOf('请删除') >= 0 || note.indexOf('请删除') >= 0) { plan.skipCnt++; return; }
+
+
+            // 解析日期
+            var dateInfo = parseImportDate(row.date);
+            if (!dateInfo) {
+                plan.errors.push('日期无法识别："' + row.date + '"（' + project + '），支持 M月D日 / M期 / M-D / M/D / YYYY-MM-DD');
+                plan.skipCnt++;
+                return;
+            }
+
+            // 校验月份：学期月份内直接通过；假期月份（第一学期7/8月、第二学期1/2月）一律计入开学首月
+            var bookMonth = dateInfo.month;
+            var holidayBooked = false;
+            if (validMonths.indexOf(dateInfo.month) < 0) {
+                var hr = holidayRule(currentTerm);
+                if (hr.holidayMonths.indexOf(dateInfo.month) >= 0) {
+                    bookMonth = hr.openingMonth;
+                    holidayBooked = true;
+                } else {
+                    plan.errors.push(dateInfo.month + ' 月不在' + currentTerm + ' 的月份范围内（' + validMonths.join('/') +
+                        ' 月）；假期 ' + hr.holidayMonths.join('/') + ' 月可计入 ' + hr.openingMonth + ' 月');
+                    plan.skipCnt++;
+                    return;
+                }
+            }
+
+            // 解析金额（兼容千分位、货币符号；空值不再按 0 导入）
+            var amt = parseImportAmount(row.amount);
+            if (!amt.ok) {
+                plan.errors.push((amt.empty ? '金额为空：' : '金额无效：') + '（' + project + ' ' + dateInfo.date + '）');
+                plan.skipCnt++;
+                return;
+            }
+            var amount = amt.value;
+            if (amount <= 0) {
+                plan.errors.push('金额必须大于0：' + amount + '（' + project + ' ' + dateInfo.date + '）');
+                plan.skipCnt++;
+                return;
+            }
+
+            // 与已有记录防重（按次数匹配，合法重复交易仍可导入）
+            var dedupKey = existKey(kind, dateInfo.date, project, amount);
+            if (existing[dedupKey] > 0) {
+                existing[dedupKey]--;
+                plan.dupSkip++;
+                plan.skipCnt++;
+                return;
+            }
+
+            plan.items.push({
+                kind: kind, date: dateInfo.date, month: bookMonth,
+                project: project, amount: amount, remark: remark, note: note, holiday: holidayBooked
+            });
+            plan.addCnt++;
+        });
+
+        importPlan = plan;
+        renderImportPreview();
+        importModal.show();
+    }
+
+    function renderImportPreview() {
+        var p = importPlan;
+        $('#mfin-imp-term').text(SJ.Utils.termLabel(currentTerm));
+        var incomeN  = p.items.filter(function (it) { return it.kind === 'income'; }).length;
+        var expenseN = p.items.filter(function (it) { return it.kind === 'expense'; }).length;
+        var holidayN = p.items.filter(function (it) { return it.holiday; }).length;
+        var hr0 = holidayRule(currentTerm);
+        var html = '<div class="mfin-imp-summary">' +
+            '<span class="mfin-imp-pill">来款 <b>' + incomeN + '</b> 条</span>' +
+            '<span class="mfin-imp-pill">支出 <b>' + expenseN + '</b> 条</span>' +
+            '<span class="mfin-imp-pill">将写入<b>' + p.addCnt + '</b> 条</span>' +
+            '<span class="mfin-imp-pill">跳过 <b class="num-negative">' + p.skipCnt + '</b> 条</span>' +
+          '</div>';
+        if (p.statSkip > 0) {
+            html += '<div class="mfin-imp-info">已自动跳过<b>' + p.statSkip + '</b> 行统计汇总行（合计、总来款、总支出、结余等），这些行不参与导入。</div>';
+        }
+        if (p.dupSkip > 0) {
+            html += '<div class="mfin-imp-info">其中 <b>' + p.dupSkip + '</b> 条与已有记录重复，已自动跳过，避免重复记账。</div>';
+        }
+        if (holidayN > 0) {
+            html += '<div class="mfin-imp-info">其中 <b>' + holidayN + '</b> 条为' + hr0.holidayName +
+                '（' + hr0.holidayMonths.join('、') + ' 月）发生的收支，按假期收支集中到开学当期的口径，将计入<b>' + hr0.openingMonth +
+                '月</b> 账内（真实日期保留，列表中以「假期」标记区分）。</div>';
+        }
+        if (p.errors.length) {
+            html += '<div class="mfin-imp-warn" style="max-height:130px;overflow:auto;">' +
+                '<b>文件有 ' + p.errors.length + ' 处问题，已禁止导入，请修正后重新导入（支持：日期 M月D日 / M期 / M-D / M/D / YYYY-MM-DD，金额≥0）：</b><br>' +
+                esc(p.errors.slice(0, 30).join('\n')).replace(/\n/g, '<br>') +
+                (p.errors.length > 30 ? '<br>… 共 ' + p.errors.length + ' 处问题' : '') + '</div>';
+        }
+        if (p.items.length === 0) {
+            html += '<div class="text-muted" style="padding:20px;text-align:center;">没有需要导入的有效数据</div>';
+        } else {
+            html += '<table class="mfin-imp-table"><thead><tr>' +
+                '<th>序号</th><th>类型</th><th>日期</th><th>项目/经费归属</th><th>金额(元)</th><th>支出项目</th><th>备注</th><th>状态</th>' +
+                '</tr></thead><tbody>';
+            p.items.forEach(function (it, idx) {
+                var kindBadge = it.kind === 'income'
+                    ? '<span class="mfin-imp-kind mfin-imp-kind-in">来款</span>'
+                    : '<span class="mfin-imp-kind mfin-imp-kind-out">支出</span>';
+                var dateCell = esc(it.date) + (it.holiday ? '<span class="mfin-holiday-tag">假期</span>' : '');
+                var statusCell = it.holiday
+                    ? '<span class="mfin-imp-holiday">计入' + it.month + '月</span>'
+                    : '<span class="num-positive">新增</span>';
+                html += '<tr><td>' + (idx + 1) + '</td><td>' + kindBadge + '</td>' +
+                    '<td>' + dateCell + '</td>' +
+                    '<td>' + esc(it.project) + '</td>' +
+                    '<td class="num-money">' + fmtMoney(it.amount) + '</td>' +
+                    '<td>' + esc(it.remark || '') + '</td>' +
+                    '<td>' + esc(it.note || '') + '</td>' +
+                    '<td>' + statusCell + '</td></tr>';
+            });
+            html += '</tbody></table>';
+        }
+        $('#mfin-imp-ok').prop('disabled', p.errors.length > 0)
+            .css({ opacity: p.errors.length ? 0.5 : 1, cursor: p.errors.length ? 'not-allowed' : 'pointer' })
+            .attr('title', p.errors.length ? '文件有错误，请先修正后重新导入' : '');
+        $('#mfinImportBody').html(html);
+    }
+
+
+    // 确认导入：落库（追加模式，不清除已有记录）
+    function confirmImport() {
+        if (!importPlan) { importModal.hide(); return; }
+        if (importPlan.errors && importPlan.errors.length) return;  // 兜底：存在严重问题时不写库
+        if (importPlan.addCnt === 0) { importModal.hide(); return; }
+        var now = new Date().toISOString();
+        var incomeArr = SJ.Dao.list(SJ.KEYS.MEAL_FIN_INCOME) || [];
+        var expenseArr = SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || [];
+        var writeN = 0, incomeN = 0, expenseN = 0;
+        importPlan.items.forEach(function (it) {
+            var rec = {
+                id: uid(),
+                term: currentTerm,
+                month: parseInt(it.month, 10),
+                date: it.date,
+                project: it.project,
+                amount: it.amount,
+                remark: it.remark || '',
+                note: it.note || '',
+                createdAt: now,
+                updatedAt: now
+            };
+            if (it.kind === 'income') { incomeArr.push(rec); incomeN++; }
+            else { expenseArr.push(rec); expenseN++; }
+            writeN++;
+        });
+        SJ.Dao.save(SJ.KEYS.MEAL_FIN_INCOME, incomeArr);
+        SJ.Dao.save(SJ.KEYS.MEAL_FIN_EXPENSE, expenseArr);
+        importModal.hide();
+
+        // 导入后：综合视图保持综合（可看到全部）；按月视图切到第一条记录的月份
+        if (state.month !== 0 && importPlan.items.length > 0) {
+            state.month = parseInt(importPlan.items[0].month, 10);
+        }
+        renderBody();
+        SJ.Utils.alert('导入 ' + writeN + ' 条（来款 ' + incomeN + ' / 支出 ' + expenseN +
+            '），跳过 ' + importPlan.skipCnt + ' 条', 'success');
+    }
+
+
+    // ========== 事件绑定 ==========
+    function bindEvents() {
+        // 综合 / 按月 标签切换（固定在工具栏，不随表格滚动）
+        $('#mfin-month-tabs').on('click', '.mfin-month-tab', function () {
+            state.month = parseInt($(this).attr('data-m'), 10) || 0;
+            renderBody();
+            $('#mfinBody').scrollTop(0);
+        });
+        // 关键字搜索：输入 200ms 后刷新，参考伙食费收缴页；清空恢复全部记录
+        var mfinKwTimer = null;
+        $('#mfin-filter-kw').on('input', function () {
+            state.keyword = $(this).val();
+            clearTimeout(mfinKwTimer);
+            mfinKwTimer = setTimeout(renderBody, 200);
+        });
+        $('#mfin-btn-add-income').on('click', function () { openAdd('income'); });
+        $('#mfin-btn-add-expense').on('click', function () { openAdd('expense'); });
+        $('#mfin-btn-export').on('click', exportExcel);
+        $('#mfin-export-mode').on('change', updateActionGuard);
+        $('#mfin-btn-clear').on('click', function () {
+
+            // 统计当前学期有多少条来款/支出
+            var incomeAll = SJ.Dao.list(SJ.KEYS.MEAL_FIN_INCOME) || [];
+            var expenseAll = SJ.Dao.list(SJ.KEYS.MEAL_FIN_EXPENSE) || [];
+            var incomeN = incomeAll.filter(function (r) { return r.term === currentTerm; }).length;
+            var expenseN = expenseAll.filter(function (r) { return r.term === currentTerm; }).length;
+            if (incomeN + expenseN === 0) {
+                SJ.Utils.alert('当前学期没有任何来款/支出明细，无需清除', 'info');
+                return;
+            }
+            SJ.Utils.confirm(
+                '确认清除本学期全部收支明细吗？\n此操作不可恢复！',
+                function () {
+                    var keptIncome = incomeAll.filter(function (r) { return r.term !== currentTerm; });
+                    var keptExpense = expenseAll.filter(function (r) { return r.term !== currentTerm; });
+                    SJ.Dao.save(SJ.KEYS.MEAL_FIN_INCOME, keptIncome);
+                    SJ.Dao.save(SJ.KEYS.MEAL_FIN_EXPENSE, keptExpense);
+                    renderBody();
+                    SJ.Utils.alert('已清除本学期 ' + incomeN + ' 条来款' + expenseN + ' 条支出', 'success');
+                }
+            );
+        });
+        $('#mfin-btn-template').on('click', downloadTemplate);
+        $('#mfin-btn-import').on('click', function () {
+            if (!currentTerm) { SJ.Utils.alert('请先选择学期', 'warning'); return; }
+            $('#mfinImportFile').val('').click();
+        });
+        $('#mfinImportFile').on('change', function (e) {
+            var file = e.target.files[0];
+            if (!file) return;
+            parseImportFile(file);
+        });
+        $('#mfin-imp-ok').on('click', confirmImport);
+
+
+        // 编辑/删除按钮（事件委托，列表会重渲染）
+        $('#mfinBody').on('click', '.mfin-act-edit', function () {
+            var kind = $(this).data('kind');
+            var id = $(this).data('id');
+            openEdit(kind, id);
+        });
+        $('#mfinBody').on('click', '.mfin-act-del', function () {
+            var kind = $(this).data('kind');
+            var id = $(this).data('id');
+            var kindLbl = (kind === 'income') ? '其他来款' : '支出';
+            SJ.Utils.confirm('确定删除该' + kindLbl + '记录吗？', function () {
+                var key = (kind === 'income') ? SJ.KEYS.MEAL_FIN_INCOME : SJ.KEYS.MEAL_FIN_EXPENSE;
+                SJ.Dao.remove(key, id);
+                renderBody();
+                SJ.Utils.alert('已删除', 'success');
+            });
+        });
+
+        // 行内直接编辑：失焦/回车即保存；占位空行首次输入时才落库
+        $('#mfinBody').on('change', '.mfin-cell', function () { saveCell(this); });
+        $('#mfinBody').on('input', '.mfin-area', function () { autoGrowArea(this); });
+        // 点区块标题折叠/展开（来款默认折叠，把纵向空间让给支出）
+        $('#mfinBody').on('click', '.mfin-section-head', function () {
+            var kind = ($(this).attr('data-kind') === 'income') ? 'income' : 'expense';
+            sectionCollapsed[kind] = !sectionCollapsed[kind];
+            $(this).closest('.mfin-section').toggleClass('is-collapsed', sectionCollapsed[kind]);
+            $(this).find('.mfin-sec-toggle').text(sectionCollapsed[kind] ? '展开' : '收起');
+            $(this).attr('title', '点击' + (sectionCollapsed[kind] ? '展开' : '收起') + '明细');
+        });
+        $('#mfinBody').on('keydown', 'input.mfin-cell', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); this.blur(); }
+        });
+        $('#mfinSummary').on('click', '.mfin-btn-addrow', function () {
+            addBlankRow($(this).attr('data-kind'));
+        });
+        // 空白行：编辑打开新增弹窗；删除仅移除未保存的界面空行
+        $('#mfinBody').on('click', '.mfin-ph-edit', function () {
+            openAdd($(this).attr('data-kind') === 'income' ? 'income' : 'expense');
+        });
+        $('#mfinBody').on('click', '.mfin-ph-del', function () {
+            var kind = $(this).attr('data-kind') === 'income' ? 'income' : 'expense';
+            padExtra[kind] = (padExtra[kind] || 0) - 1;
+            renderBody();
+        });
+
+
+        // 弹窗按钮
+        $('#mfin-btn-save').on('click', persistFromModal);
+
+        // 明细行 / 附件（弹窗内）
+        $('#mfinModal').on('click', '#mfin-btn-add-item', function () {
+            draftItems.push({ name: '', qty: '', price: '', amount: '' });
+            renderDraftItemsM();
+        });
+        $('#mfinModal').on('click', '.mfin-item-del', function () {
+            var idx = parseInt($(this).attr('data-idx'), 10);
+            if (!isNaN(idx)) { draftItems.splice(idx, 1); renderDraftItemsM(); }
+        });
+        $('#mfinModal').on('input', '.mfin-item-row .mfin-it-qty, .mfin-item-row .mfin-it-price', function () {
+            var idx = parseInt($(this).closest('.mfin-item-row').find('.mfin-it-name').attr('data-idx'), 10);
+            if (isNaN(idx) || !draftItems[idx]) return;
+            var q = round2($(this).closest('.mfin-item-row').find('.mfin-it-qty').val());
+            var p = round2($(this).closest('.mfin-item-row').find('.mfin-it-price').val());
+            if (q > 0 && p > 0) draftItems[idx].amount = round2(q * p);
+            renderDraftItemsM();
+        });
+        $('#mfinModal').on('input', '#mfin-amount', function () { renderDraftItemsM(); });
+        $('#mfinModal').on('click', '#mfin-btn-add-attach', function () { $('#mfin-attach-file').trigger('click'); });
+        $('#mfinModal').on('change', '#mfin-attach-file', function () {
+            var files = Array.prototype.slice.call(this.files || []);
+            var pending = files.map(function (f) {
+                var aid = 'att_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+                return idbPutBlobM(aid, f).catch(function () {}).then(function () {
+                    draftAttachments.push({ id: aid, name: f.name || '', type: f.type || '', size: f.size || 0 });
+                });
+            });
+            Promise.all(pending).then(function () { renderDraftAttachmentsM(); });
+            $(this).val('');
+        });
+        $('#mfinModal').on('click', '.mfin-att-del', function () {
+            var idx = parseInt($(this).attr('data-idx'), 10);
+            if (!isNaN(idx)) {
+                var a = draftAttachments[idx];
+                draftAttachments.splice(idx, 1);
+                renderDraftAttachmentsM();
+                if (a && a.id && SJ.BlobStore && typeof SJ.BlobStore.remove === 'function') SJ.BlobStore.remove(a.id);
+            }
+        });
+    }
+
+
+    // ========== 初始化==========
+    renderSkeleton();
+    bindEvents();
+    renderBody();
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

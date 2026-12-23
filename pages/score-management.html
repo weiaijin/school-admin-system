@@ -1,0 +1,2630 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * score-management.html  成绩管理模块（已并入「教务管理」base-data.html 内嵌展示；也支持独立访问）
+ *
+ * Tab1  批量录入班级成绩：
+ *       选择 年级/班级 → 拉取学生清单
+ *       选择 学期 / 考试类型 / 考试日期
+ *       表格 = 学生行 × 启用中学科列（默认学科：语文/数学/佤语/佤数/缅文/英文/科学/道法/体育/文化 等）
+ *       每个分数单元格即时更新 → 自动计算 个人总分 / 平均分 / 各科班级最高/最低/平均分 / 全班排名
+ *       "一键保存" → 批量写入 SJ.KEYS.SCORES （按学生+学科+考试类型+学期 upsert）
+ *
+ * Tab2  多维成绩查询：
+ *       年级 / 班级 / 学生 / 考试类型 / 科目 / 学期 多维筛选
+ *       按学生/考试分组展示，支持跳转详情
+ *
+ * Tab3  班级成绩单打印预览 / Excel导出（A4格式）
+ * ===================================================================
+-->
+<html lang="zh-CN" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>成绩管理 - 学校师生学籍管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        /* 表单控件自适应宽度 */
+        .et-auto-width {
+            width: auto;
+            min-width: 0;
+        }
+        select.et-auto-width {
+            min-width: 110px;
+        }
+        input.et-auto-width {
+            min-width: 120px;
+        }
+        /* 日期选择器包裹层自适应（通过可见输入框的类名判断）。
+           保留 !important：sj-datepicker.css 由 layout.js 运行时动态注入（晚于本页 <style>），
+           默认给 .sj-dp-wrap/.sj-dp-input 写 width:100%；等优先级普通规则会被注入层覆盖，
+           此处必须用 !important 收回自适应宽度，属组件层兜底，不在页面新增覆盖。 */
+        .sj-dp-wrap {
+            width: auto !important;
+            min-width: 0;
+            display: block;
+        }
+        /* 确保查询/录入工具栏里 label 独占一行（避免后面的 inline-block 控件挤到同一行） */
+        .search-box .d-flex > div > label {
+            display: block;
+        }
+        /* ===== 顶部控制区收紧 =====
+           1) 筛选条件不再吃掉全部宽度，右侧操作按钮必须和它并排一行，不许被挤到第二行；
+           2) 三个统计数字改成一整条紧凑指标条，不再各占一张大卡片；
+           3) 页面纵向留给表格。 */
+        #scoreTabsRow {
+            flex-wrap: nowrap;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        #scoreTabsRow .search-box {
+            flex: 0 1 auto;
+            gap: 6px;
+            flex-wrap: nowrap;
+            min-width: 0;
+        }
+        #scoreTabsRow .btn-group-action {
+            flex-wrap: nowrap;
+            gap: 6px;
+        }
+        #scoreTabsRow .search-box .form-select,
+        #scoreTabsRow .search-box .form-control {
+            height: 30px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+        }
+        #scoreStatsBar {
+            align-items: center;
+            gap: 0;
+            padding: 7px 12px;
+            margin-bottom: 8px !important;
+            background: var(--ds-bg-elev-1);
+            border: 1px solid var(--ds-line);
+            border-radius: var(--ds-r-3);
+            box-shadow: var(--ds-card-shadow, none);
+        }
+        #scoreStatsBar .stat-card {
+            flex: 0 0 auto;
+            flex-direction: row;
+            align-items: baseline;
+            gap: 8px;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            box-shadow: none;
+        }
+        #scoreStatsBar .stat-card + .stat-card {
+            margin-left: 14px;
+            padding-left: 14px;
+            border-left: 1px solid var(--ds-divider, var(--ds-line));
+        }
+        #scoreStatsBar .stat-card-label {
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        #scoreStatsBar .stat-card-value {
+            font-size: 18px;
+            line-height: 1.1;
+        }
+        #scoreStatsBar .stat-card-sub {
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        .sj-dp-wrap .sj-dp-input {
+            width: auto !important;
+        }   /* 同上方 .sj-dp-wrap：覆盖运行时注入的 width:100%，保留 */
+        /* 表格容器：唯一的滚动容器，占满剩余空间 */
+        #tab-entry .score-grid-wrap {
+            flex: 1;
+            overflow: auto; /* 唯一的 overflow:auto */
+            background: var(--ds-bg-elev-1);
+            position: relative; /* 为 sticky 提供定位上下文 */
+        }
+        /* 底部提示文字固定 */
+        #tab-entry > .panel > div:last-child {
+            flex-shrink: 0;
+        }
+        .score-grid {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .score-grid th, .score-grid td {
+            border: 1px solid var(--ds-line);
+            padding: 3px 4px;
+            font-size: 12px;
+            text-align: center;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .score-grid th {
+            background: var(--ds-table-head-bg, var(--ds-bg-elev-2));
+            color: var(--ds-table-head-text, var(--ds-text-2));
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            font-size: 12px;
+            border-bottom: 2px solid var(--ds-accent);
+        }
+        .score-grid td.studentNo-td, .score-grid td.class-td, .score-grid td.name-td {
+            background: var(--ds-bg-elev-1);
+            font-weight: 600;
+            position: sticky;
+            z-index: 1;
+        }
+        .score-grid th.index-th, .score-grid td.index-td { left: 0; }
+        .score-grid th.studentNo-th, .score-grid td.studentNo-td { left: 38px; }
+        .score-grid th.name-th, .score-grid td.name-td { left: 162px; }
+        .score-grid th.class-th, .score-grid td.class-td { left: 242px; }
+        .score-grid th.index-th,
+        .score-grid th.studentNo-th,
+        .score-grid th.class-th,
+        .score-grid th.name-th {
+            position: sticky;
+            z-index: 3;
+            background: var(--ds-table-head-bg, var(--ds-bg-elev-2));
+            color: var(--ds-table-head-text, var(--ds-text-2));
+        }
+        /* 数据行固定列保持浅色背景 */
+        .score-grid td.index-td,
+        .score-grid td.studentNo-td,
+        .score-grid td.class-td,
+        .score-grid td.name-td {
+            background: var(--ds-bg-elev-1);
+        }
+        .score-grid input {
+            width: 56px;
+            padding: 2px;
+            font-size: 12px;
+            text-align: center;
+            border: 1px solid transparent;
+            border-radius: 3px;
+            background: transparent;
+            transition: border-color .15s, background .15s;
+            -moz-appearance: textfield;
+        }
+        .score-grid input::-webkit-outer-spin-button,
+        .score-grid input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .score-grid input:focus {
+            outline: none;
+            border-color: var(--ds-accent);
+            background: var(--ds-bg-elev-1);
+            box-shadow: 0 0 0 2px rgba(24,144,255,.15);
+        }
+        .score-grid input.dirty {
+            background: var(--ds-bg-active);
+            border-color: #ffd591;
+        }
+        .score-grid .sum-td {
+            font-weight: 700;
+            background: var(--ds-bg-active);
+            color: var(--ds-accent);
+        }
+        .score-grid .avg-td {
+            background: var(--ds-bg-active);
+            color: var(--ds-info);
+            font-weight: 600;
+        }
+        .score-grid .rank-td {
+            font-weight: 700;
+            background: var(--ds-bg-active);
+            color: var(--ds-ok);
+        }
+        .score-grid .stat-row td {
+            background: var(--ds-bg-elev-1); font-weight: 600; color: var(--ds-text-2);
+        }
+        .score-grid .stat-row td:first-child {
+            position: sticky;
+            left: 0;
+            z-index: 1;
+            background: var(--ds-bg-elev-1);
+        }
+        /* ====== 统计卡片样式 ====== */
+        .score-stats-cards {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+        .stat-card{/* 由 ds.css 提供 */}
+        .stat-card-label {
+            font-size: 13px;
+            opacity: 0.9;
+            margin-bottom: 6px;
+        }
+        .stat-card-value {
+            font-size: 28px;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .stat-card-sub {
+            font-size: 12px;
+            opacity: 0.8;
+            margin-top: 4px;
+        }
+        /* ==============================================================
+         * 成绩管理 A3 打印样式（与德育管理页保持完全一致：浮层 + 打印）
+         *
+         * 【关键原则】屏幕预览态 vs 打样 彻底隔离：
+         *   (1) 所有"屏幕预览专用"规则必须写在 @media screen { } 里 ——
+         *       浏览器进入打印媒体查询时这些规则不参与级联，100% 保证"只改预览
+         *       不动打样"的承诺，杜绝裸 CSS 选择器（@media print 外）泄露到
+         *       打印场景与 @media print 规则叠加造成打样异常。
+         *   (2) 打印专用 @page / print-color-adjust / @media print 必须写在
+         *       预览态 @media screen { } 之外，保持打印独立性。
+         *   (3) 关键尺寸/颜色/背景加 !important，覆盖全局 style.css A4 硬锁。
+         * ============================================================== */
+
+        /* ---- 屏幕预览态（浮层）—— 必须用 @media screen 包起来，打印时不生效 ---- */
+        @media screen {
+            .print-preview-overlay {
+                position: fixed !important;
+                top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+                background: rgba(0,0,0,0.5) !important;
+                z-index: 2000 !important;
+                display: flex !important;
+                justify-content: center !important;
+                align-items: flex-start !important;
+                padding: 24px 16px !important;
+                overflow: auto !important;
+                flex-direction: row !important;
+            }
+            .print-preview-container {
+                background: #fff !important;
+                border-radius: 6px !important;
+                box-shadow: 0 8px 32px rgba(0,0,0,0.25) !important;
+                /* 高DPI Windows 125%/150%缩放时 A3(297mm)≈1404/1685px，不能锁死 max-width */
+                width: auto !important;
+                max-width: none !important;
+                min-width: 1200px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                overflow: visible !important;
+                flex-shrink: 0 !important;
+            }
+            .print-preview-toolbar {
+                padding: 10px 16px !important;
+                background: #f8f9fa !important;
+                border-bottom: 1px solid #e0e0e0 !important;
+                display: flex !important;
+                justify-content: space-between !important;
+                align-items: center !important;
+                flex-shrink: 0 !important;
+            }
+            .print-preview-toolbar .title {
+                font-size: 14px !important;
+                font-weight: 600 !important;
+                color: #333 !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+            }
+            .print-preview-body {
+                padding: 24px !important;
+                overflow: auto !important;
+                background: #e9ecef !important;
+                flex: 1 !important;
+                min-height: 0 !important;
+                width: auto !important;
+                box-sizing: border-box !important;
+                display: flex !important;
+                justify-content: center !important;
+                flex-direction: row !important;
+            }
+            /* 标准 A3 预览纸张：用户撤回的 width:100% / min-width:980px / padding 12mm-14mm 保持不变 */
+            .print-paper {
+                background: #fff !important;
+                color: #000 !important;
+                font-family: "宋体", "SimSun", serif !important;
+                width: 100% !important;
+                max-width: 297mm !important;
+                min-width: 980px !important;
+                min-height: 396mm !important;
+                padding: 12mm 14mm !important;
+                box-sizing: border-box !important;
+                box-shadow: 0 2px 12px rgba(0,0,0,0.1) !important;
+                margin: 0 auto !important;
+                font-size: 14px !important;
+                line-height: 1.7 !important;
+            }
+            /* 标题/表格/落款一律占满白纸内部宽度（消除右侧空白） */
+            .print-paper > * {
+                width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            .print-paper h1 {
+                font-size: 24pt !important;
+                color: #000 !important;
+                font-weight: bold !important;
+                letter-spacing: 3pt !important;
+                text-align: center !important;
+                margin: 0 !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+            }
+            /* 预览态表格：表头白底黑字，覆盖全局 th 灰底 (#f0f0f0) */
+            .print-paper table {
+                width: 100% !important;
+                min-width: 100% !important;
+                border-collapse: collapse !important;
+                font-size: 13px !important;
+            }
+            .print-paper table th,
+            .print-paper table td {
+                border: 1px solid #333 !important;
+                padding: 5px 6px !important;
+                text-align: center !important;
+                vertical-align: middle !important;
+                word-wrap: break-word !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+                color: #000 !important;
+                background: #fff !important;
+                font-weight: normal !important;
+                line-height: 1.5 !important;
+            }
+            .print-paper table thead th {
+                background: #fff !important;
+                color: #000 !important;
+                font-weight: bold !important;
+                border: 1.5px solid #000 !important;
+                border-bottom: 2px solid #000 !important;
+                white-space: normal !important;   /* 允许学科名 2 行换行省空间 */
+                line-height: 1.35 !important;
+            }
+            /* 名册表格（成绩页也用这个 class）：同步清除全局 #ffe0e0 粉红底 + 11px 小号字 */
+            .roster-print-table {
+                font-size: 13px !important;
+            }
+            .roster-print-table thead th {
+                background: #fff !important;
+                color: #000 !important;
+                font-weight: bold !important;
+                border-bottom: 2px solid #000 !important;
+                white-space: normal !important;
+                line-height: 1.35 !important;
+                font-size: 13px !important;
+            }
+
+            /* ========================================================================
+             *  [A] 成绩单 score-sheet-table（仅预览态生效！打样规则在 @media print）
+             *      学科列必须完全等宽（用户要求“统一每个学科宽度”）：
+             *      table-layout: fixed —— 固定 4 列 + 末 3 列显式 width:mm，
+             *      学科列不给 width/max/min → 引擎自动等分剩余空间，每学科完全相等 */
+            .roster-print-table.score-sheet-table {
+                table-layout: fixed !important;
+            }
+            .roster-print-table.score-sheet-table thead th:nth-child(1)      { width: 10mm !important; }
+            .roster-print-table.score-sheet-table thead th:nth-child(2)      { width: 22mm !important; }
+            .roster-print-table.score-sheet-table thead th:nth-child(3)      { width: 14mm !important; }
+            .roster-print-table.score-sheet-table thead th:nth-child(4)      { width: 20mm !important; }
+            .roster-print-table.score-sheet-table thead th:nth-last-child(3) { width: 14mm !important; }
+            .roster-print-table.score-sheet-table thead th:nth-last-child(2) { width: 16mm !important; }
+            .roster-print-table.score-sheet-table thead th:nth-last-child(1) { width: 12mm !important; }
+            /* ★ 学科列（>=5 且 <= 倒数第 4）：不写任何 width/min/max，fixed 自动等分 */
+            .roster-print-table.score-sheet-table thead th:nth-child(n+5):nth-last-child(n+4) {
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: none !important;
+                padding: 5px 4px !important;
+            }
+            .roster-print-table.score-sheet-table td:nth-child(n+5):nth-last-child(n+4) {
+                padding: 5px 4px !important;
+            }
+
+            /* ========================================================================
+             *  [B] 成绩汇总 score-sum-table：固定 10 列，内容差异大，auto 自适应 */
+            .roster-print-table.score-sum-table {
+                table-layout: auto !important;
+            }
+            .roster-print-table.score-sum-table thead th:nth-child(1)  { min-width: 10mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(2)  { min-width: 14mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(3)  { min-width: 12mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(4)  { min-width: 22mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(5)  { min-width: 14mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(6)  { min-width: 24mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(7)  { min-width: 20mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(8)  { min-width: 16mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(9)  { min-width: 12mm !important; }
+            .roster-print-table.score-sum-table thead th:nth-child(10) { min-width: 14mm !important; }
+
+            .roster-print-table th,
+            .roster-print-table td {
+                border: 1px solid #333 !important;
+                padding: 5px 6px !important;
+                text-align: center !important;
+                vertical-align: middle !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+                color: #000 !important;
+                background: #fff !important;
+            }
+            .roster-print-table tbody td { font-size: 13px !important; }
+        }  /* ===== end @media screen ===== 所有预览态规则到此为止，以下不参与打印媒体查询 ===== */
+
+        /* ---------- 打印专用：颜色保真只在打印媒体内生效，不计屏幕层 ---------- */
+        @media print {
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                color-adjust: exact !important;
+            }
+        }
+        @page {
+            size: A3 portrait;   /* 标准 A3 纵向：297mm × 420mm */
+            margin: 10mm;        /* 内容区 = 277mm × 400mm */
+        }
+
+        /* ============ @media print：A3 + 推翻全局 style.css 的 A4 硬锁 ============ */
+        @media print {
+            /* ★ 最前端：用 ID 选择器做强兜底，防止被全局 style.css 的
+             *    body:has(.print-preview-overlay) #app > div { display:none } 误隐藏 overlay 及其内容，
+             *    导致"屏幕预览有内容、打样系统对话框空白"。 */
+            #printOverlay,
+            .print-preview-overlay {
+                display: block !important;
+                visibility: visible !important;
+                position: static !important;
+                background: #fff !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                overflow: visible !important;
+                width: 100% !important;
+                max-width: none !important;
+                z-index: auto !important;
+            }
+            #printOverlay > *,
+            .print-preview-overlay > *,
+            #printOverlay .print-paper,
+            .print-preview-overlay .print-paper {
+                visibility: visible !important;
+            }
+            /* 白纸必须可见且块级。注意：绝不写 .print-paper * { display:revert } ——
+             * 会把合计/落款的 display:flex 还原成 block，导致打样布局错乱 */
+            #printOverlay .print-paper,
+            .print-preview-overlay .print-paper {
+                display: block !important;
+            }
+            /* 白纸所有子孙：只保证 visibility（可见），不强制 display 以免破坏 flex/table 等内联布局 */
+            #printOverlay .print-paper *,
+            .print-preview-overlay .print-paper * {
+                visibility: visible !important;
+            }
+
+            /* —— 2. 隐藏主内容：不操作 #app 子元素选择器（overlay 就是 #app/.admin-layout 的兄弟或子元素的话会误伤），
+             *    只通过 class 选择器隐藏明确的主内容 UI 组件。主内容隐藏彻底交给全局 :has() 规则兜底 */
+            .sidebar, .topbar, .page-header, .panel-toolbar, .pagination-bar,
+            .edit-drawer, .drawer-mask, .no-print, .print-preview-toolbar,
+            .admin-layout {
+                display: none !important;
+                visibility: hidden !important;
+            }
+
+            /* —— 2. 打破全局 style.css 的 A4 硬锁 (html,body { width:210mm }) —— */
+            html, body {
+                background: #fff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                width: 100% !important;
+                max-width: none !important;
+                height: auto !important;
+            }
+            #app {
+                width: 100% !important;
+                max-width: none !important;
+                display: block !important;
+            }
+
+            /* —— 3. 浮层容器：打印态全屏，去掉预览态背景阴影 —— */
+            .print-preview-overlay {
+                position: static !important;
+                background: #fff !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                overflow: visible !important;
+                display: block !important;
+                width: 100% !important;
+                max-width: none !important;
+                visibility: visible !important;
+                z-index: auto !important;
+            }
+            .print-preview-container {
+                position: static !important;
+                background: #fff !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
+                width: 100% !important;
+                max-width: none !important;
+                min-width: 0 !important;
+                overflow: visible !important;
+                flex-shrink: 1 !important;
+            }
+            .print-preview-body {
+                padding: 0 !important;
+                background: #fff !important;
+                overflow: visible !important;
+                min-height: 0 !important;
+                display: block !important;
+                width: 100% !important;
+            }
+            /* —— 4. 白纸：标准 A3 内容区宽度 277mm，推翻全局 min-width:0 / 11.5px —— */
+            .print-paper {
+                box-shadow: none !important;
+                background: #fff !important;
+                width: 100% !important;
+                max-width: none !important;
+                min-width: 277mm !important;
+                min-height: 0 !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                font-size: 12pt !important;
+                color: #000 !important;
+                line-height: 1.5 !important;
+                visibility: visible !important;
+            }
+            .print-paper > * { width: 100% !important; min-width: 277mm !important; box-sizing: border-box !important; }
+            .print-paper h1 {
+                font-size: 24pt !important;
+                font-weight: bold !important;
+                color: #000 !important;
+                letter-spacing: 3pt !important;
+                margin: 0 !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+                page-break-after: avoid !important;
+            }
+
+            /* —— 5. 表格：table-layout: auto 让动态科目列按内容自适应宽度，
+             *        同时 min-width:277mm 强制占满 A3。
+             *        —— 之前 fixed + 无 width 声明 → 等分把"道德与法治/信息技术"等长科目标头挤扁！ */
+            .print-paper table,
+            .roster-print-table {
+                border-collapse: collapse !important;
+                width: 100% !important;
+                max-width: none !important;
+                min-width: 277mm !important;
+                font-size: 12pt !important;
+                table-layout: auto !important;
+                page-break-inside: auto !important;
+            }
+            .print-paper table th,
+            .print-paper table td,
+            .roster-print-table th,
+            .roster-print-table td {
+                border: 1px solid #333 !important;
+                padding: 5px 6px !important;
+                text-align: center !important;
+                vertical-align: middle !important;
+                word-wrap: break-word !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+                line-height: 1.5 !important;
+                color: #000 !important;
+                background: #fff !important;
+                font-size: 12pt !important;
+                word-break: normal !important;
+                font-weight: normal !important;
+            }
+            .roster-print-table tbody td { font-size: 12pt !important; }
+            /* 表头：白底黑字 + 底线加粗 —— 覆盖全局 #f0f0f0 / #ffe0e0
+             * 关键：white-space: nowrap 保证表头字不换行，才能让 min-width 准确撑开列宽 */
+            .print-paper table thead th,
+            .roster-print-table thead th {
+                background: #fff !important;
+                color: #000 !important;
+                font-weight: bold !important;
+                border: 1.5px solid #000 !important;
+                border-bottom: 2px solid #000 !important;
+                white-space: nowrap !important;
+                font-size: 12pt !important;
+            }
+            /* ============== 成绩两类打印表格的 @media print 列最小宽度（mm） ==============
+             * [A] 成绩单（表头：序号/学籍号/姓名/年级班级 + N学科 + 总分/平均分/名次）
+             * [B] 成绩汇总（表头：序号/年级/班级/学籍号/姓名/学期/考试类型/学科/分数/等级）
+             * auto 布局按 min-width 为基础，<277mm 放大撑满，>277mm 滚动（科目太多时） */
+
+            /* [A] 成绩单：固定 4 列头 + 倒数 3 统计列显式 min-width；中间学科列统设 18mm（够"道德与法治"5字完整显示） */
+            .roster-print-table thead th:nth-child(1) { min-width: 10mm !important; }   /* 序号 */
+            .roster-print-table thead th:nth-child(2) { min-width: 22mm !important; }   /* 学籍号 */
+            .roster-print-table thead th:nth-child(3) { min-width: 14mm !important; }   /* 姓名 */
+            .roster-print-table thead th:nth-child(4) { min-width: 20mm !important; }   /* 年级班级 */
+            .roster-print-table thead th:nth-last-child(3) { min-width: 14mm !important; } /* 总分 */
+            .roster-print-table thead th:nth-last-child(2) { min-width: 16mm !important; } /* 平均分 */
+            .roster-print-table thead th:nth-last-child(1) { min-width: 12mm !important; } /* 名次 */
+            /* 中间学科列范围：n>=5 且 n <= 倒数第 4。每科 18mm 基本能放"道德与法治"4 字 + 内边距。
+             * 科目多的班级如果总宽 > 277mm，auto 布局会自动换行（跨页打印会用 thead display:table-header-group 自动每页重复表头） */
+            .print-paper table thead th:nth-child(n+5):nth-last-child(n+4),
+            .roster-print-table thead th:nth-child(n+5):nth-last-child(n+4) {
+                min-width: 18mm !important;
+            }
+
+            /* [B] 成绩汇总（固定 10 列）：每列 min-width 特征值 */
+            .roster-print-table.score-sum-table thead th:nth-child(1) { min-width: 10mm !important; } /* 序号 */
+            .roster-print-table.score-sum-table thead th:nth-child(2) { min-width: 14mm !important; } /* 年级 */
+            .roster-print-table.score-sum-table thead th:nth-child(3) { min-width: 12mm !important; } /* 班级 */
+            .roster-print-table.score-sum-table thead th:nth-child(4) { min-width: 22mm !important; } /* 学籍号 */
+            .roster-print-table.score-sum-table thead th:nth-child(5) { min-width: 14mm !important; } /* 姓名 */
+            .roster-print-table.score-sum-table thead th:nth-child(6) { min-width: 24mm !important; } /* 学期（学期格式如 2024-2025第一学期 很长） */
+            .roster-print-table.score-sum-table thead th:nth-child(7) { min-width: 20mm !important; } /* 考试类型（如"期中/期末/单元测试"） */
+            .roster-print-table.score-sum-table thead th:nth-child(8) { min-width: 16mm !important; } /* 学科 */
+            .roster-print-table.score-sum-table thead th:nth-child(9) { min-width: 12mm !important; } /* 分数 */
+            .roster-print-table.score-sum-table thead th:nth-child(10){ min-width: 14mm !important; } /* 等级 */
+
+            /* 表格最后一行底线加粗，结束感强 */
+            .print-paper table tbody tr:last-child td,
+            .roster-print-table tbody tr:last-child td {
+                border-bottom: 2px solid #000 !important;
+            }
+            .print-paper table tbody tr,
+            .roster-print-table tbody tr {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+            .print-paper table thead,
+            .roster-print-table thead { display: table-header-group !important; }
+
+            /* —— 6. 成绩合计/落款区：严格 !important 兜底 flex 布局 + 字号 + 颜色
+             *    防止全局 .print-paper 11.5px / display 回退 破坏布局 */
+            .score-footer {
+                font-size: 14pt !important;
+                color: #000 !important;
+                line-height: 1.6 !important;
+                border-top: 2px solid #d32f2f !important;
+                padding-top: 10px !important;
+                margin-top: 16px !important;
+                page-break-inside: avoid !important;
+            }
+            .score-footer .score-stats {
+                display: flex !important;
+                flex-direction: row !important;
+                flex-wrap: wrap !important;
+                justify-content: space-between !important;
+                align-items: center !important;
+                margin-bottom: 10px !important;
+                gap: 12px !important;
+                font-size: 14pt !important;
+                color: #000 !important;
+            }
+            .score-footer .score-stats span {
+                font-size: 14pt !important;
+                color: #000 !important;
+                white-space: nowrap !important;
+                line-height: 1.6 !important;
+            }
+            .score-footer .score-signoff {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: flex-end !important;
+                justify-content: flex-start !important;
+                row-gap: 4px !important;
+                font-size: 14pt !important;
+                color: #000 !important;
+                margin-top: 8px !important;
+            }
+            .score-footer .score-signoff span {
+                display: block !important;        /* 校名一行、日期一行：强制块级，绝不合并 */
+                text-align: right !important;
+                font-size: 14pt !important;
+                color: #000 !important;
+                line-height: 1.6 !important;
+                width: auto !important;
+            }
+            .print-paper > div { page-break-inside: avoid !important; }
+
+            /* —— 7. 屏蔽浏览器默认的页眉页脚（URL/日期）辅助 —— */
+            @page :first { margin-top: 10mm; }
+        }
+        /* 导入预览 - 相似姓名候选 */
+        #scImportModal .modal-body { max-height: 62vh; overflow: auto; }
+        .sc-imp-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .sc-imp-pill { display: inline-block; padding: 3px 10px; border-radius: 12px; background: var(--ds-bg-active); font-size: 12px; }
+        .sc-imp-warn { background: var(--ds-warn-ink); border: 1px solid #ffca28; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; }
+        .sc-imp-error { background: var(--ds-danger-ink); border: 1px solid #ffccc7; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; color: var(--ds-danger); max-height: 26vh; overflow: auto; }
+        .sc-unmatch-row { background: var(--ds-bg-active); border: 1px solid var(--ds-line-2); border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
+        .sc-unmatch-head { font-size: 13px; margin-bottom: 6px; }
+        .sc-unmatch-meta { color: var(--ds-text-3); margin-left: 8px; font-size: 12px; }
+        .sc-unmatch-cands { font-size: 12px; color: var(--ds-text-2); }
+        .sc-cand-btn { margin: 3px 6px 3px 0; position: relative; }
+        .sc-cand-meta { color: var(--ds-text-3); margin-left: 4px; font-size: 11px; }
+        .sc-cand-sim { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--ds-bg-active); color: var(--ds-accent); font-size: 11px; }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+<input type="file" id="scoreImportFile" accept=".xlsx,.xls,.csv" style="display:none;">
+
+<!-- 及格率设置模态框 -->
+<div class="modal fade" id="passScoreModal" tabindex="-1" aria-label="及格率设置">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">及格率设置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">及格分数（默认60分）</label>
+                    <input type="number" class="form-control" id="passScoreInput" min="0" max="100" step="1" value="60">
+                    <div class="form-text">各科及格率按单科分数判断；整体/总及格率按<b>学生平均分</b>判断（即学生所有科目的平均分≥此分数算及格）。</div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-pass="50">50分</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-pass="60">60分</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-pass="70">70分</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-pass="80">80分</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-pass="90">90分</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="passScoreSaveBtn">保存设置</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 成绩导入预览弹窗 -->
+<div class="modal fade" id="scImportModal" tabindex="-1" aria-label="成绩导入预览">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">成绩导入预览</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="scImportBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="sc-imp-ok">确认导入</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- xlsx-js-style（Excel导入导出） -->
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    // 嵌入模式：历史上被 base-data.html iframe 内嵌时使用；独立访问时一切正常
+    var embedded = new URLSearchParams(location.search).get('embedded') === '1';
+    var embedQS = embedded ? '?embedded=1' : '';
+    var $content = Layout.render('score', { title: '成绩管理', breadcrumb: '系统首页 / 成绩管理'
+    });
+
+    $content.addClass('is-fill');
+
+    // ============ 公共数据加载 ============
+    var currentTerm = SJ.Utils.getCurrentTerm();
+    var grades = SJ.Dao.listByTerm(SJ.KEYS.GRADES, currentTerm);
+    var classes = SJ.Dao.listByTerm(SJ.KEYS.CLASSES, currentTerm);
+    // 退学学生不参与成绩单（录入/查询/打印/导出/模板均不显示）
+    var _allStudents = SJ.Dao.listByTerm(SJ.KEYS.STUDENTS, currentTerm);
+    var _dropoutIds = {};
+    _allStudents.forEach(function (s) { if (s.dropout) _dropoutIds[s.id] = true; });
+    var students = _allStudents.filter(function (s) { return !s.dropout; });
+    var subjects = (SJ.Dao.list(SJ.KEYS.SUBJECTS) || [])
+        .filter(function (s) { return s.enabled !== false && !s.noExam; })
+        .sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+    var examTypes = (SJ.Dao.list(SJ.KEYS.EXAM_TYPES) || [])
+        .filter(function (et) { return et.enabled !== false; })
+        .sort(function (a, b) { return (a.sort || 99) - (b.sort || 99); });
+
+        $content.html(
+        '<div class="page-header">' +
+          '<div class="page-head-text">' +
+            '<h1 class="page-title">成绩管理</h1>' +
+            '<p class="page-desc">班级成绩录入、多维查询、成绩导出</p>' +
+          '</div>' +
+        '</div>' +
+        '<div id="scoreTabsRow" class="panel-toolbar">' +
+          '<div class="btn-group-action" id="score-action-bar">' +
+            '<button class="btn btn-outline-secondary btn-sm" id="et-template-btn" title="下载导入模板"' + (!currentTerm ? ' disabled' : '') + '><i class="bi bi-file-earmark-arrow-down"></i><span class="btn-lbl"> 下载模板</span></button>' +
+            '<button class="btn btn-outline-secondary btn-sm" id="et-import-btn" title="Excel导入成绩"' + (!currentTerm ? ' disabled' : '') + '><i class="bi bi-upload"></i><span class="btn-lbl"> 导入成绩</span></button>' +
+            '<button class="btn btn-primary btn-sm" id="et-export-btn" title="导出Excel"' + (!currentTerm ? ' disabled' : '') + '><i class="bi bi-file-earmark-excel"></i><span class="btn-lbl"> 导出Excel</span></button>' +
+            '<select class="form-select form-select-sm" id="score-export-mode" title="导出/模板方式：综合=单个工作表；分工作表=每个班一个sheet">' +
+              '<option value="all">综合</option>' +
+              '<option value="byclass">分工作表</option>' +
+            '</select>' +
+            '<div class="ds-more">' +
+              '<button type="button" class="btn btn-sm btn-outline-secondary ds-more-btn" aria-haspopup="true" aria-expanded="false"><i class="bi bi-three-dots" aria-hidden="true"></i><span>更多</span></button>' +
+              '<div class="ds-menu">' +
+                '<button type="button" class="ds-menu-item" id="et-passscore-btn">及格率设置</button>' +
+                '<div class="ds-menu-sep"></div>' +
+                '<button type="button" class="ds-menu-item is-danger" id="et-clear-scores-btn">清除本次成绩</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="tab-content">' +
+            '<div class="tab-pane fade show active" id="tab-entry"></div>' +
+            '<div class="tab-pane fade" id="tab-query"></div>' +
+        '</div>'
+    );
+
+    /* =======================================================================
+     *  TAB1: 批量录入班级成绩
+     * ===================================================================== */
+    var entryState = {
+        gradeId: '',
+        classId: '',
+        term: SJ.Utils.getCurrentTerm(),
+        examTypeId: examTypes[0] ? examTypes[0].id : '',
+        examName: examTypes[0] ? examTypes[0].name : '期中考试',
+        examDate: SJ.Utils.today(),
+        passScore: 60,
+        // scoreMap key = studentId + "|" + subjectId , value = { score, dirty }
+        scoreMap: {}
+    };
+
+    function renderTab1() {
+        var termWarn = !currentTerm
+            ? '<div class="alert alert-warning" role="alert" style="margin-bottom:12px;">请先在右上角选择或添加学年学期</div>'
+            : '';
+        // 记住上次选的年级班级 / 考试类型（刷新页面后保留）
+        var savedClass = '', savedExam = '';
+        try {
+            savedClass = localStorage.getItem('sj_score_class') || '';
+            savedExam = localStorage.getItem('sj_score_exam') || '';
+        } catch (e) {}
+        var hasSavedClass = savedClass === '__ALL__' ||
+            classes.some(function (c) { return c.id === savedClass; });
+        if (!hasSavedClass) savedClass = '__ALL__';
+        var hasSavedExam = examTypes.some(function (et) { return et.id === savedExam; });
+        if (!hasSavedExam) savedExam = examTypes[0] ? examTypes[0].id : '';
+        var html = termWarn +
+            '<div class="panel">' +
+              '<div class="panel-toolbar">' +
+                '<div class="search-box">' +
+                  '<div class="d-flex flex-wrap gap-2 align-items-center">' +
+                '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                  '<label class="form-label text-muted" style="font-size:12px;margin:0;white-space:nowrap;">年级班级</label>' +
+                  '<select class="form-select form-select-sm et-auto-width" id="et-class">' +
+                    '<option value="__ALL__"' + (savedClass === '__ALL__' ? ' selected' : '') + '>全校</option>' +
+                    grades.map(function (g) {
+                      var sub = classes.filter(function (c) { return c.gradeId === g.id; });
+                      if (!sub.length) return '';
+                      return '<optgroup label="' + SJ.Utils.escape(g.name) + '">' +
+                        sub.map(function (c) { return '<option value="' + c.id + '"' + (c.id === savedClass ? ' selected' : '') + '>' + SJ.Utils.escape(g.name + c.name) + '</option>'; }).join('') +
+                      '</optgroup>';
+                    }).join('') +
+                  '</select>' +
+                '</div>' +
+                    '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                      '<label class="form-label text-muted" style="font-size:12px;margin:0;white-space:nowrap;">考试类型</label>' +
+                      '<select class="form-select form-select-sm et-auto-width" id="et-exam-type">' +
+                        examTypes.map(function (et) { return '<option value="' + et.id + '"' + (et.id === savedExam ? ' selected' : '') + '>' + SJ.Utils.escape(et.name) + '</option>'; }).join('') +
+                      '</select>' +
+                    '</div>' +
+                    '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                      '<label class="form-label text-muted" style="font-size:12px;margin:0;white-space:nowrap;">考试日期</label>' +
+                      '<input type="date" class="form-control form-control-sm et-auto-width" id="et-exam-date" value="' + entryState.examDate + '">' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div id="scoreStatsBar" style="display:none;margin-bottom:12px;"></div>' +
+              '<div class="score-grid-wrap"><table class="score-grid" id="scoreGrid"></table></div>' +
+            '</div>';
+        $('#tab-entry').html(html);
+        // 把筛选栏移到右侧操作按钮行的左侧
+        $('#scoreTabsRow .btn-group-action').before($('#tab-entry .search-box'));
+        $('#tab-entry .panel-toolbar').remove();
+        autoLoadEntry();
+    }
+
+    // 班级 / 考试类型 / 学期 / 日期变化 → 自动载入学生与成绩
+    function autoLoadEntry() {
+        entryState.gradeId = '__ALL__';
+        entryState.classId = $('#et-class').val() || '__ALL__';
+        entryState.term = currentTerm;
+        entryState.examTypeId = $('#et-exam-type').val();
+        var selType = examTypes.filter(function (e) { return e.id === entryState.examTypeId; })[0];
+        entryState.examName = selType ? selType.name : '';
+        entryState.examDate = $('#et-exam-date').val();
+        try {
+            localStorage.setItem('sj_score_class', entryState.classId);
+            localStorage.setItem('sj_score_exam', entryState.examTypeId || '');
+        } catch (e) {}
+
+        entryState.scoreMap = {};
+        if (!currentTerm) { renderScoreGrid(); return; }
+        var allScores = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        var subjIdMap = {};
+        subjects.forEach(function (sb) { subjIdMap[sb.name] = sb.id; });
+        allScores.forEach(function (sc) {
+            if (sc.studentId && sc.term === entryState.term &&
+                (sc.examName === entryState.examName || sc.examType === entryState.examName) &&
+                subjIdMap[sc.subject]) {
+                var key = sc.studentId + '|' + subjIdMap[sc.subject];
+                entryState.scoreMap[key] = { score: sc.score, dirty: false, id: sc.id };
+            }
+        });
+        renderScoreGrid();
+    }
+
+    $content.on('change', '#et-class', autoLoadEntry);
+    $content.on('change', '#et-exam-type', autoLoadEntry);
+    $content.on('change', '#et-exam-date', autoLoadEntry);
+    $content.on('change', '#scoreTabsRow .sj-dp-input', function () { setTimeout(autoLoadEntry, 0); });
+
+
+    function getClassStudents() {
+        var list = [];
+        if (entryState.classId === '__ALL__') {
+            if (entryState.gradeId === '__ALL__') {
+                // 全校
+                list = students.slice();
+            } else {
+                // 单年级全部班级
+                list = students.filter(function (s) { return s.gradeId === entryState.gradeId; });
+            }
+        } else {
+            // 具体班级
+            list = students.filter(function (s) { return s.classId === entryState.classId; });
+        }
+        // 排序：年级班级 → 学号
+        var gradeMap = {}, classMap = {};
+        grades.forEach(function (g) { gradeMap[g.id] = { name: g.name, sort: g.sort || 0 }; });
+        classes.forEach(function (c) { classMap[c.id] = { name: c.name, sort: c.sort || 0 }; });
+        return list.sort(function (a, b) {
+            var ga = (gradeMap[a.gradeId] || { sort: 0 }).sort;
+            var gb = (gradeMap[b.gradeId] || { sort: 0 }).sort;
+            if (ga !== gb) return ga - gb;
+            var ca = (classMap[a.classId] || { sort: 0 }).sort;
+            var cb = (classMap[b.classId] || { sort: 0 }).sort;
+            if (ca !== cb) return ca - cb;
+            return (a.studentNo || '').localeCompare(b.studentNo || '');
+        });
+    }
+
+    // ====== 及格率设置功能 ======
+    $content.on('click', '#et-passscore-btn', function () {
+        $('#passScoreInput').val(entryState.passScore);
+        new bootstrap.Modal($('#passScoreModal')[0]).show();
+    });
+    // 快捷按钮
+    $('body').on('click', '#passScoreModal [data-pass]', function () {
+        $('#passScoreInput').val($(this).data('pass'));
+    });
+    // 保存设置
+    $('body').on('click', '#passScoreSaveBtn', function () {
+        var val = parseFloat($('#passScoreInput').val());
+        if (isNaN(val) || val < 0 || val > 100) {
+            SJ.Utils.alert('请输入 0-100 之间的分数');
+            return;
+        }
+        entryState.passScore = val;
+        // 持久化保存
+        try { localStorage.setItem('score_passScore', val); } catch (e) {}
+        bootstrap.Modal.getInstance($('#passScoreModal')[0]).hide();
+        // 重新渲染统计
+        if (entryState.scoreMap && Object.keys(entryState.scoreMap).length > 0) {
+            renderScoreGrid();
+        }
+        SJ.Utils.alert('及格分数已设置为 ' + val + ' 分');
+    });
+    // 读取保存的及格分数
+    try {
+        var savedPass = localStorage.getItem('score_passScore');
+        if (savedPass) entryState.passScore = parseFloat(savedPass);
+    } catch (e) {}
+
+    // 渲染成绩表格（含 学生 × 学科 + 总分/平均/名次 + 统计）
+    // 更新单行的总分、平均分（不重绘整个表格）
+    function updateRowStats(key) {
+        var parts = (key || '').split('|');
+        if (parts.length < 2) return;
+        var studentId = parts[0];
+        var $row = $grid.find('tr[data-student-id="' + studentId + '"]');
+        if (!$row.length) return;
+        var cells = $row.find('.score-input');
+        var total = 0, count = 0;
+        cells.each(function () {
+            var v = parseFloat($(this).val());
+            if (!isNaN(v) && $(this).val() !== '') { total += v; count++; }
+        });
+        $row.find('.sum-td').text(count === 0 ? '-' : total.toFixed(2));
+        $row.find('.avg-td').text(count === 0 ? '-' : (total / count).toFixed(2));
+    }
+
+    // 仅重绘统计行（最高分/最低分/平均分/及格率）和统计卡片
+    function renderScoreStatsOnly() {
+        var classStudents = getClassStudents();
+        var rows = [];
+        classStudents.forEach(function (s) {
+            var row = { id: s.id, total: 0, count: 0, cells: [] };
+            subjects.forEach(function (sb) {
+                var key = s.id + '|' + sb.id;
+                var cell = entryState.scoreMap[key] || { score: null };
+                if (cell.score !== null && cell.score !== '' && !isNaN(cell.score)) {
+                    row.total += parseFloat(cell.score);
+                    row.count++;
+                }
+                row.cells.push({ subj: sb, score: cell.score });
+            });
+            row.avg = row.count === 0 ? 0 : (row.total / row.count);
+            rows.push(row);
+        });
+
+        // 各科统计
+        subjects.forEach(function (sb, si) {
+            var vals = [];
+            rows.forEach(function (r) {
+                r.cells.forEach(function (c) {
+                    if (c.subj.id === sb.id && c.score !== null && c.score !== '' && !isNaN(c.score)) vals.push(parseFloat(c.score));
+                });
+            });
+            var $colCells = $grid.find('tr.stat-row').find('td').slice(si + 1, si + 2);
+            if ($colCells.length) {
+                if (vals.length === 0) {
+                    $colCells.eq(0).text('-'); $colCells.eq(1).text('-'); $colCells.eq(2).text('-');
+                } else {
+                    $colCells.eq(0).text(Math.max.apply(null, vals));
+                    $colCells.eq(1).text(Math.min.apply(null, vals));
+                    var avg = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+                    $colCells.eq(2).text(avg.toFixed(2));
+                }
+            }
+            // 及格率
+            var passCount = 0, totalCount = 0;
+            rows.forEach(function (r) {
+                r.cells.forEach(function (c) {
+                    if (c.subj.id === sb.id && c.score !== null && c.score !== '' && !isNaN(c.score)) {
+                        totalCount++;
+                        if (parseFloat(c.score) >= entryState.passScore) passCount++;
+                    }
+                });
+            });
+            var $passCell = $grid.find('tr.stat-row').eq(3).find('td').slice(si + 1, si + 2);
+            if ($passCell.length) $passCell.eq(0).text(totalCount === 0 ? '-' : (passCount / totalCount * 100).toFixed(2) + '%');
+        });
+
+        // 总分/平均分/及格率 统计行更新
+        var totalVals = rows.filter(function (r) { return r.count > 0; }).map(function (r) { return r.total; });
+        var totalAvg = totalVals.length === 0 ? '-' : (totalVals.reduce(function (a, b) { return a + b; }, 0) / totalVals.length).toFixed(2);
+        var totalSum = totalVals.length === 0 ? '-' : totalVals.reduce(function (a, b) { return a + b; }, 0).toFixed(2);
+        var totalPassCount = 0, totalScoreCount = 0;
+        rows.forEach(function (r) {
+            if (r.count > 0) { totalScoreCount++; if (r.avg >= entryState.passScore) totalPassCount++; }
+        });
+        var totalPassRate = totalScoreCount === 0 ? '-' : (totalPassCount / totalScoreCount * 100).toFixed(2) + '%';
+
+        // 统计行中总分列（各科的总分/平均分/及格率行的"总分"列）
+        var statRows = $grid.find('tr.stat-row');
+        if (statRows.length >= 4) {
+            statRows.eq(0).find('.sum-td').text(totalSum);
+            statRows.eq(1).find('.sum-td').text(totalVals.length === 0 ? '-' : Math.min.apply(null, totalVals).toFixed(2));
+            statRows.eq(2).find('.sum-td').text(totalAvg);
+            statRows.eq(3).find('.sum-td').text(totalPassRate);
+        }
+
+        // 顶部统计卡片
+        var scopeLabel = '';
+        if (entryState.gradeId === '__ALL__') scopeLabel = '全校';
+        else if (entryState.classId === '__ALL__') {
+            var gInfo = grades.filter(function (g) { return g.id === entryState.gradeId; })[0];
+            scopeLabel = (gInfo ? gInfo.name : '') + '全年级';
+        } else {
+            var cInfo = classes.filter(function (c) { return c.id === entryState.classId; })[0];
+            var gInfo2 = grades.filter(function (g) { return g.id === (cInfo ? cInfo.gradeId : ''); })[0];
+            scopeLabel = (gInfo2 ? gInfo2.name : '') + (cInfo ? cInfo.name : '');
+        }
+        var scoreCount = rows.filter(function (r) { return r.count > 0; }).length;
+        var totalSumNum = totalVals.length === 0 ? 0 : totalVals.reduce(function (a, b) { return a + b; }, 0);
+        var statsHtml = '' +
+            '<div class="stat-card stat-card-total">' +
+                '<div class="stat-card-label">' + scopeLabel + '总分</div>' +
+                '<div class="stat-card-value">' + (totalVals.length === 0 ? '-' : totalSumNum.toFixed(2)) + '</div>' +
+                '<div class="stat-card-sub">共 ' + rows.length + ' 名学生 · ' + scoreCount + ' 人有成绩</div>' +
+            '</div>' +
+            '<div class="stat-card stat-card-avg">' +
+                '<div class="stat-card-label">总平均分</div>' +
+                '<div class="stat-card-value">' + (totalVals.length === 0 ? '-' : totalAvg) + '</div>' +
+                '<div class="stat-card-sub">按所有科目平均</div>' +
+            '</div>' +
+            '<div class="stat-card stat-card-pass">' +
+                '<div class="stat-card-label">及格率 <span style="font-size:11px;color:var(--ds-text-3);">(平均分≥' + entryState.passScore + '分)</span></div>' +
+                '<div class="stat-card-value">' + totalPassRate + '</div>' +
+                '<div class="stat-card-sub">及格 ' + totalPassCount + ' / ' + totalScoreCount + ' 人</div>' +
+            '</div>';
+        $('#scoreStatsBar').html(statsHtml).css('display', 'flex');
+    }
+
+    // 空数据守卫：本学期无成绩时禁用导出（模板按钮沿用原有按学期禁用逻辑）
+    function syncScoreActionGuard() {
+        var allScores = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        var hasData = !!currentTerm && allScores.some(function (s) { return s.term === currentTerm; });
+        SJ.Utils.emptyActionGuard(!hasData, ['#et-export-btn'], []);
+    }
+
+    var _scoreGridToken = 0;
+    function renderScoreGrid() {
+        var classStudents = getClassStudents();
+        var classMap = {};
+        classes.forEach(function (c) { classMap[c.id] = c.name; });
+        var gradeMap = {};
+        grades.forEach(function (g) { gradeMap[g.id] = g.name; });
+        function classNameOf(s) {
+            var gn = gradeMap[s.gradeId] || '';
+            var cn = classMap[s.classId] || '';
+            return gn + cn;
+        }
+        // 是否多班级范围（全校/全年级）：仅用于逻辑判断，名次列统一只显示一列
+        var multiClass = entryState.classId === '__ALL__';
+        var rankTitle = '';
+        if (entryState.gradeId === '__ALL__') rankTitle = '全校名次';
+        else if (entryState.classId === '__ALL__') rankTitle = '年级名次';
+        else rankTitle = '名次';
+
+        var $grid = $('#scoreGrid');
+        var html = '';
+
+        // 表头
+        html += '<colgroup>' +
+            '<col style="width:var(--ds-col-w-38);">' +
+            '<col style="width:var(--ds-col-w-124);">' +
+            '<col style="width:var(--ds-col-w-80);">' +
+            '<col style="width:var(--ds-col-w-100);">';
+        subjects.forEach(function () {
+            html += '<col style="width:var(--ds-col-w-56);">';
+        });
+        html += '<col style="width:var(--ds-col-w-60);"><col style="width:var(--ds-col-w-60);"><col style="width:var(--ds-col-w-60);">';
+        html += '</colgroup>';
+        html += '<thead><tr>';
+        html += '<th class="index-th">序号</th>';
+        html += '<th class="studentNo-th">学籍号</th>';
+        html += '<th class="name-th">姓名</th>';
+        html += '<th class="class-th">年级班级</th>';
+        subjects.forEach(function (sb) {
+            html += '<th>' + SJ.Utils.escape(sb.name) + '<br><span style="font-weight:400;color:rgba(255,255,255,0.85);font-size:11px;">满分' + (sb.fullScore || 100) + '</span></th>';
+        });
+        html += '<th>总分</th><th>平均分</th>';
+        html += '<th>' + rankTitle + '</th>';
+        html += '</tr></thead><tbody>';
+
+        // 学生行
+        var rows = [];
+        classStudents.forEach(function (s, idx) {
+            var row = { id: s.id, studentNo: s.studentNo, name: s.name, classId: s.classId, gradeId: s.gradeId, total: 0, count: 0, cells: [] };
+            subjects.forEach(function (sb) {
+                var key = s.id + '|' + sb.id;
+                var cell = entryState.scoreMap[key] || { score: null, dirty: false };
+                if (cell.score !== null && cell.score !== '' && !isNaN(cell.score)) {
+                    row.total += parseFloat(cell.score);
+                    row.count++;
+                }
+                row.cells.push({ subj: sb, key: key, score: cell.score, dirty: cell.dirty, full: sb.fullScore || 100 });
+            });
+            row.avg = row.count === 0 ? 0 : (row.total / row.count);
+            rows.push(row);
+        });
+        // ====== 排序：统一按平均分降序（无成绩的排最后） ======
+        // 范围名次 + 显示顺序
+        var sortedScope = rows.slice().sort(function (a, b) {
+            if (a.count === 0 && b.count === 0) return 0;
+            if (a.count === 0) return 1;
+            if (b.count === 0) return -1;
+            if (b.avg !== a.avg) return b.avg - a.avg;
+            // 平均分相同则按总分降序
+            if (b.total !== a.total) return b.total - a.total;
+            // 都相同则按学籍号升序
+            return (a.studentNo || '').localeCompare(b.studentNo || '');
+        });
+        var scopeRankMap = {};
+        sortedScope.forEach(function (r, i) { if (r.count > 0) scopeRankMap[r.id] = i + 1; });
+        // 按排序后的顺序重排 rows，使显示从上到下依次排序
+        rows = sortedScope.slice();
+
+        var rowHtmls = [];
+        rows.forEach(function (r, idx) {
+            var h = '<tr data-student-id="' + r.id + '">' +
+                '<td class="index-td">' + (idx + 1) + '</td>' +
+                '<td class="studentNo-td">' + SJ.Utils.escape(r.studentNo || '') + '</td>' +
+                '<td class="name-td">' + SJ.Utils.escape(r.name) + '</td>' +
+                '<td class="class-td">' + SJ.Utils.escape(classNameOf(r)) + '</td>';
+            r.cells.forEach(function (c) {
+                var v = c.score === null ? '' : c.score;
+                h += '<td><input type="number" step="0.5" min="0" max="' + c.full + '" data-key="' + c.key + '" value="' + v + '" class="score-input ' + (c.dirty ? 'dirty' : '') + '" placeholder="-"></td>';
+            });
+            h += '<td class="sum-td">' + (r.count === 0 ? '-' : r.total.toFixed(2)) + '</td>' +
+                    '<td class="avg-td">' + (r.count === 0 ? '-' : r.avg.toFixed(2)) + '</td>' +
+                    '<td class="rank-td" style="font-weight:700;">' + (r.count === 0 ? '-' : scopeRankMap[r.id]) + '</td>';
+            h += '</tr>';
+            rowHtmls.push(h);
+        });
+        // 头部（colgroup + thead + <tbody>）与学生行分离，供下面分段写回使用
+        var headHtml = html;
+
+        // 统计行：最高分 / 最低分 / 平均分
+        var statMax = [], statMin = [], statAvg = [];
+        subjects.forEach(function (sb) {
+            var vals = [];
+            rows.forEach(function (r) {
+                r.cells.forEach(function (c) {
+                    if (c.subj.id === sb.id && c.score !== null && c.score !== '' && !isNaN(c.score)) vals.push(parseFloat(c.score));
+                });
+            });
+            if (vals.length === 0) {
+                statMax.push('-'); statMin.push('-'); statAvg.push('-');
+            } else {
+                statMax.push(Math.max.apply(null, vals));
+                statMin.push(Math.min.apply(null, vals));
+                var avg = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+                statAvg.push(avg.toFixed(2));
+            }
+        });
+        var totalVals = rows.map(function (r) { return r.count === 0 ? null : r.total; }).filter(function (x) { return x !== null; });
+        var totalStat = totalVals.length === 0 ? ['-', '-', '-'] : [
+            Math.max.apply(null, totalVals).toFixed(2),
+            Math.min.apply(null, totalVals).toFixed(2),
+            (totalVals.reduce(function (a, b) { return a + b; }, 0) / totalVals.length).toFixed(2)
+        ];
+        var rankCols = 1;
+
+        // 计算各科及格率
+        var statPassRate = [];
+        subjects.forEach(function (sb) {
+            var passCount = 0, totalCount = 0;
+            rows.forEach(function (r) {
+                r.cells.forEach(function (c) {
+                    if (c.subj.id === sb.id && c.score !== null && c.score !== '' && !isNaN(c.score)) {
+                        totalCount++;
+                        if (parseFloat(c.score) >= entryState.passScore) passCount++;
+                    }
+                });
+            });
+            statPassRate.push(totalCount === 0 ? '-' : (passCount / totalCount * 100).toFixed(2) + '%');
+        });
+        // 总及格率（按学生平均分统计：平均分 >= 及格分 的学生人数 / 有成绩的学生人数）
+        var totalPassCount = 0, totalScoreCount = 0;
+        rows.forEach(function (r) {
+            if (r.count > 0) {
+                totalScoreCount++;
+                if (r.avg >= entryState.passScore) totalPassCount++;
+            }
+        });
+        var totalPassRate = totalScoreCount === 0 ? '-' : (totalPassCount / totalScoreCount * 100).toFixed(2) + '%';
+
+        html += '<tr class="stat-row"><td colspan="4" style="text-align:right;padding-right:8px;font-weight:600;">📈 最高分</td>';
+        statMax.forEach(function (v) { html += '<td>' + v + '</td>'; });
+        html += '<td class="sum-td">' + totalStat[0] + '</td><td class="avg-td">-</td>';
+        for (var i = 0; i < rankCols; i++) html += '<td>-</td>';
+        html += '</tr>';
+
+        html += '<tr class="stat-row"><td colspan="4" style="text-align:right;padding-right:8px;font-weight:600;">📉 最低分</td>';
+        statMin.forEach(function (v) { html += '<td>' + v + '</td>'; });
+        html += '<td class="sum-td">' + totalStat[1] + '</td><td class="avg-td">-</td>';
+        for (var j = 0; j < rankCols; j++) html += '<td>-</td>';
+        html += '</tr>';
+
+        html += '<tr class="stat-row"><td colspan="4" style="text-align:right;padding-right:8px;font-weight:600;">📊 平均分</td>';
+        statAvg.forEach(function (v) { html += '<td>' + v + '</td>'; });
+        html += '<td class="sum-td">' + totalStat[2] + '</td><td class="avg-td">—</td>';
+        for (var k = 0; k < rankCols; k++) html += '<td>-</td>';
+        html += '</tr>';
+
+        html += '<tr class="stat-row"><td colspan="4" style="text-align:right;padding-right:8px;font-weight:600;">📊 及格率<span style="font-weight:400;color:var(--ds-text-3);font-size:11px;">(各科单科/总分按平均分)</span></td>';
+        statPassRate.forEach(function (v) { html += '<td>' + v + '</td>'; });
+        html += '<td class="sum-td">' + totalPassRate + '</td><td class="avg-td">-</td>';
+        for (var m = 0; m < rankCols; m++) html += '<td>-</td>';
+        html += '</tr>';
+
+        html += '</tbody>';
+        // ====== 分段渲染（懒加载）：先写表头 + 前若干行，其余空闲分批补入 ======
+        // 原因：一次性插入 5800+ 输入框会触发一次整页布局/样式计算（首屏数百 ms）。
+        // 最终 DOM、行顺序、统计行、事件委托绑定全部与原来一致，只是分批出现。
+        var statHtml = html.slice(headHtml.length).replace(/<\/tbody>\s*$/, '');
+        var FIRST_ROWS = 40, CHUNK_ROWS = 120;
+        var token = ++_scoreGridToken;
+        $grid.html(headHtml + rowHtmls.slice(0, FIRST_ROWS).join('') + '</tbody>');
+        (function appendRows(from) {
+            if (from >= rowHtmls.length) return;
+            var step = function () {
+                if (token !== _scoreGridToken) return;   // 已重绘，丢弃旧批次
+                var tbody = $grid[0] && $grid[0].tBodies[0];
+                if (!tbody) return;
+                var end = Math.min(from + CHUNK_ROWS, rowHtmls.length);
+                tbody.insertAdjacentHTML('beforeend', rowHtmls.slice(from, end).join(''));
+                if (end < rowHtmls.length) {
+                    appendRows(end);
+                } else {
+                    tbody.insertAdjacentHTML('beforeend', statHtml);
+                }
+            };
+            if (window.requestIdleCallback) requestIdleCallback(step, { timeout: 100 });
+            else setTimeout(step, 0);
+        })(FIRST_ROWS);
+
+        // ====== 渲染统计条：总分/平均分/及格率 ======
+        var scopeLabel = '';
+        if (entryState.gradeId === '__ALL__') scopeLabel = '全校';
+        else if (entryState.classId === '__ALL__') {
+            var gInfo = grades.filter(function (g) { return g.id === entryState.gradeId; })[0];
+            scopeLabel = (gInfo ? gInfo.name : '') + '全年级';
+        } else {
+            var cInfo = classes.filter(function (c) { return c.id === entryState.classId; })[0];
+            var gInfo2 = grades.filter(function (g) { return g.id === (cInfo ? cInfo.gradeId : ''); })[0];
+            scopeLabel = (gInfo2 ? gInfo2.name : '') + (cInfo ? cInfo.name : '');
+        }
+        var scoreCount = rows.filter(function (r) { return r.count > 0; }).length;
+        var totalSum = totalVals.length === 0 ? 0 : totalVals.reduce(function (a, b) { return a + b; }, 0);
+        var statsHtml = '' +
+            '<div class="score-stats-cards">' +
+            '<div class="stat-card stat-card-total">' +
+                '<div class="stat-card-label">' + scopeLabel + '总分</div>' +
+                '<div class="stat-card-value">' + (totalVals.length === 0 ? '-' : totalSum.toFixed(2)) + '</div>' +
+                '<div class="stat-card-sub">共 ' + rows.length + ' 名学生 · ' + scoreCount + ' 人有成绩</div>' +
+            '</div>' +
+            '<div class="stat-card stat-card-avg">' +
+                '<div class="stat-card-label">总平均分</div>' +
+                '<div class="stat-card-value">' + (totalStat[2]) + '</div>' +
+                '<div class="stat-card-sub">按所有科目平均</div>' +
+            '</div>' +
+            '<div class="stat-card stat-card-pass">' +
+                '<div class="stat-card-label">及格率 <span style="font-size:11px;color:var(--ds-text-3);">(平均分≥' + entryState.passScore + '分)</span></div>' +
+                '<div class="stat-card-value">' + totalPassRate + '</div>' +
+                '<div class="stat-card-sub">及格 ' + totalPassCount + ' / ' + totalScoreCount + ' 人</div>' +
+            '</div>';
+        $('#scoreStatsBar').html(statsHtml).css('display', 'flex');
+
+        // 输入框绑定（事件委托）
+        var renderTimer = null;
+        $grid.off('input', '.score-input').on('input', '.score-input', function () {
+            var key = $(this).data('key');
+            var val = $.trim($(this).val());
+            var cell = entryState.scoreMap[key] || { score: null, dirty: false };
+            cell.score = val === '' ? null : Math.round(parseFloat(val) * 100) / 100;
+            cell.dirty = true;
+            entryState.scoreMap[key] = cell;
+            $(this).addClass('dirty');
+            // 只更新当前行的统计（总分/平均分/名次），不重绘整个表格
+            updateRowStats(key);
+            // 节流重绘统计行和统计卡片
+            if (renderTimer) clearTimeout(renderTimer);
+            renderTimer = setTimeout(function () {
+                renderScoreStatsOnly();
+            }, 300);
+        });
+        syncScoreActionGuard();
+    }
+
+    // 编辑成绩单元格后自动保存（失焦/回车时写入，清空则删除该条记录）
+    $content.on('change', '#scoreGrid .score-input', function () {
+        var key = $(this).data('key');
+        var cell = entryState.scoreMap[key];
+        if (!cell || !currentTerm) return;
+        var parts = String(key).split('|');
+        var sid = parts[0];
+        var sb = subjects.filter(function (x) { return x.id === parts[1]; })[0];
+        if (!sb) return;
+        var all = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        var matchIdx = -1;
+        if (cell.id) matchIdx = all.findIndex(function (x) { return x.id === cell.id; });
+        if (matchIdx < 0) matchIdx = all.findIndex(function (x) {
+            return x.studentId === sid && x.subject === sb.name &&
+                x.term === entryState.term && x.examName === entryState.examName;
+        });
+        if (cell.score === null || cell.score === '' || isNaN(cell.score)) {
+            if (matchIdx >= 0) { all.splice(matchIdx, 1); SJ.Dao.save(SJ.KEYS.SCORES, all); }
+            cell.id = null;
+            cell.dirty = false;
+            $(this).removeClass('dirty');
+            syncScoreActionGuard();
+            return;
+        }
+        var data = {
+            studentId: sid,
+            subject: sb.name,
+            score: cell.score,
+            examName: entryState.examName,
+            examType: entryState.examName,
+            term: entryState.term,
+            examDate: entryState.examDate
+        };
+        if (matchIdx >= 0) {
+            data.id = all[matchIdx].id;
+            all[matchIdx] = Object.assign({}, all[matchIdx], data);
+        } else {
+            data.id = SJ.Utils.genId('SC');
+            all.push(data);
+        }
+        SJ.Dao.save(SJ.KEYS.SCORES, all);
+        cell.id = data.id;
+        cell.dirty = false;
+        $(this).removeClass('dirty');
+        syncScoreActionGuard();
+    });
+
+    // ========== Excel 导入成绩（宽表：每行学生，每列科目） ==========
+    $content.on('click', '#et-import-btn', function () {
+        if (!entryState.gradeId || !entryState.classId) { SJ.Utils.alert('请先载入成绩'); return; }
+        if (!entryState.examName) { SJ.Utils.alert('请先选择考试类型'); return; }
+        $('#scoreImportFile').val('');
+        $('#scoreImportFile').click();
+    });
+
+    // ========== 清除本次成绩（当前学期 + 当前考试类型 + 当前班级范围） ==========
+    $content.on('click', '#et-clear-scores-btn', function () {
+        if (!currentTerm) { SJ.Utils.alert('请先在右上角选择学年学期'); return; }
+        if (!entryState.examName) { SJ.Utils.alert('请先选择考试类型'); return; }
+        var scopeIds = {};
+        getClassStudents().forEach(function (s) { scopeIds[s.id] = true; });
+        var hitIds = [];
+        (SJ.Dao.list(SJ.KEYS.SCORES) || []).forEach(function (sc) {
+            if (scopeIds[sc.studentId] && sc.term === entryState.term &&
+                (sc.examName === entryState.examName || sc.examType === entryState.examName)) {
+                hitIds.push(sc.id);
+            }
+        });
+        if (!hitIds.length) { SJ.Utils.alert('当前范围内没有可清除的成绩'); return; }
+        var clsName = '全校';
+        if (entryState.classId !== '__ALL__') {
+            var cObj = classes.filter(function (c) { return c.id === entryState.classId; })[0];
+            var gObj = cObj ? grades.filter(function (g) { return g.id === cObj.gradeId; })[0] : null;
+            clsName = (gObj ? gObj.name : '') + (cObj ? cObj.name : '');
+        }
+        var tip = '确定清除【' + SJ.Utils.termLabel(entryState.term) + ' · ' + entryState.examName + ' · ' + clsName + '】共 ' + hitIds.length + ' 条成绩吗？清除后需重新录入或导入。';
+        SJ.AdminGuard.requireAuth('清除成绩', function () {
+            SJ.Utils.confirm(tip, function () {
+                hitIds.forEach(function (id) { SJ.Dao.remove(SJ.KEYS.SCORES, id); });
+                SJ.Utils.alert('已清除 ' + hitIds.length + ' 条成绩');
+                autoLoadEntry();
+            });
+        });
+    });
+
+    // ========== 成绩导入（带相似姓名候选确认） ==========
+    var scImportPlan = null;
+    var scManualMatches = {};   // key = name|clsStr → studentId
+    var scImportRows = [];
+    var scImportModal = new bootstrap.Modal(document.getElementById('scImportModal'));
+    function escSc(s) { return SJ.Utils.escape(s); }
+
+    // 学生年级班级显示名（导入提示中定位学生用）
+    function scStuClassLabel(stu) {
+        var g = grades.filter(function (x) { return x.id === stu.gradeId; })[0];
+        var c = classes.filter(function (x) { return x.id === stu.classId; })[0];
+        return (g ? g.name : '') + (c ? c.name : '');
+    }
+
+    function matchScStudent(sname, no, clsStr, scopeStudents) {
+        // ① 手动匹配
+        var mKey = sname + '|' + (clsStr || '');
+        if (scManualMatches[mKey]) {
+            var ms = scopeStudents.filter(function (s) { return s.id === scManualMatches[mKey]; })[0];
+            if (ms) return { status: 'ok', student: ms };
+            // 手动选的可能不在当前范围，到全校找
+            var gms = students.filter(function (s) { return s.id === scManualMatches[mKey]; })[0];
+            if (gms) return { status: 'ok', student: gms };
+        }
+        // 构建索引
+        var stuByNo = {}, stuByName = {}, stuByNameClass = {};
+        var gradeNameMap = {}, classNameMap = {};
+        grades.forEach(function (g) { gradeNameMap[g.id] = g.name; });
+        classes.forEach(function (c) { classNameMap[c.id] = c.name; });
+        scopeStudents.forEach(function (s) {
+            if (s.studentNo) stuByNo[s.studentNo] = s;
+            var gn = gradeNameMap[s.gradeId] || '', cn = classNameMap[s.classId] || '';
+            var cs = gn + cn;
+            (stuByName[s.name] = stuByName[s.name] || []).push(s);
+            stuByNameClass[s.name + '|' + cs] = s;
+            if (cn) stuByNameClass[s.name + '|' + cn] = stuByNameClass[s.name + '|' + cn] || s;
+        });
+        // ② 学籍号
+        var stu = null;
+        if (no && stuByNo[no]) stu = stuByNo[no];
+        // ③ 姓名+班级
+        if (!stu && clsStr && stuByNameClass[sname + '|' + clsStr]) stu = stuByNameClass[sname + '|' + clsStr];
+        // ④ 姓名唯一
+        if (!stu && stuByName[sname] && stuByName[sname].length === 1) stu = stuByName[sname][0];
+        if (stu) return { status: 'ok', student: stu };
+        // ⑤ 重名且未提供班级
+        if (stuByName[sname] && stuByName[sname].length > 1) {
+            return { status: 'ambiguous', info: sname + '（重名，未提供年级班级列）' };
+        }
+        // ⑥ 精确匹配失败 → 相似姓名候选（同班→同年级→全校）
+        // 同班：优先用 Excel 里的年级班级列匹配；没有则用当前载入范围的班级
+        var sameClass = [];
+        if (clsStr) {
+            sameClass = scopeStudents.filter(function (s) {
+                var gn = gradeNameMap[s.gradeId] || '', cn = classNameMap[s.classId] || '';
+                return (gn + cn) === clsStr || cn === clsStr;
+            });
+        }
+        if (sameClass.length === 0) sameClass = scopeStudents.slice();
+        // 同年级：从同班学生推断年级ID，找该年级所有学生
+        var scMatchedGradeId = null;
+        if (sameClass.length > 0 && sameClass[0].gradeId) scMatchedGradeId = sameClass[0].gradeId;
+        if (!scMatchedGradeId && clsStr) {
+            for (var _gi2 = 0; _gi2 < grades.length; _gi2++) {
+                if (clsStr.indexOf(grades[_gi2].name) === 0) { scMatchedGradeId = grades[_gi2].id; break; }
+            }
+        }
+        var sameGrade = scMatchedGradeId ? students.filter(function (s) { return s.gradeId === scMatchedGradeId; }) : [];
+        var similar = SJ.Utils.findSimilarNames(sname, sameClass, { threshold: 0.5, topN: 6 });
+        if (similar.length === 0) {
+            var sg = SJ.Utils.findSimilarNames(sname, sameGrade, { threshold: 0.5, topN: 6 });
+            similar = similar.concat(sg);
+        }
+        if (similar.length === 0) {
+            var all = SJ.Utils.findSimilarNames(sname, students, { threshold: 0.55, topN: 6 });
+            similar = similar.concat(all);
+        }
+        var seen = {};
+        similar = similar.filter(function (c) {
+            if (seen[c.item.id]) return false;
+            seen[c.item.id] = true; return true;
+        });
+        similar.sort(function (a, b) { return b.similarity - a.similarity; });
+        return { status: 'unmatched', candidates: similar.slice(0, 6) };
+    }
+
+    function buildScImportPlan(parsed) {
+        scImportRows = parsed.rows;
+        // 分工作表导入时文件包含多个班，匹配范围放宽到全校
+        var scopeStudents = parsed.allScope ? students : getClassStudents();
+        var plan = { items: [], unmatched: [], ambiguous: [], subjCols: parsed.subjCols, scopeStudents: scopeStudents };
+        parsed.rows.forEach(function (r) {
+            var matched = matchScStudent(r.sname, r.no, r.clsStr, scopeStudents);
+            if (matched.status === 'ok') {
+                plan.items.push({
+                    student: matched.student, row: r.row, rowNum: r.rowNum, name: r.sname,
+                    term: r.term || entryState.term,
+                    examName: r.examName || entryState.examName,
+                    examDate: r.examDate || entryState.examDate
+                });
+            } else if (matched.status === 'unmatched') {
+                plan.unmatched.push({ name: r.sname, clsStr: r.clsStr, rowNum: r.rowNum, candidates: matched.candidates, row: r.row });
+            } else if (matched.status === 'ambiguous') {
+                plan.ambiguous.push('第' + r.rowNum + '行：' + (r.clsStr ? r.clsStr + ' ' : '') + matched.info);
+            }
+        });
+        scImportPlan = plan;
+        return plan;
+    }
+
+    // 校验导入计划：未匹配到学生/重名无法确定/成绩非数字 → error（禁止整份写入）；
+    // 覆盖已有成绩、整行空成绩等可跳过的内容 → warning
+    function getScImportIssues(p) {
+        var errors = [], warnings = [];
+        (p.unmatched || []).forEach(function (u) {
+            errors.push('第' + u.rowNum + '行：未找到学生「' + u.name + '」' + (u.clsStr ? '（' + u.clsStr + '）' : ''));
+        });
+        (p.ambiguous || []).forEach(function (a) { errors.push(a); });
+        var existMap = {};
+        (SJ.Dao.list(SJ.KEYS.SCORES) || []).forEach(function (s) {
+            existMap[s.studentId + '|' + s.subject + '|' + s.term + '|' + s.examName] = true;
+        });
+        var overwrite = 0, emptyRows = 0;
+        (p.items || []).forEach(function (item) {
+            var stu = item.student, row = item.row, filled = 0;
+            (p.subjCols || []).forEach(function (sc) {
+                var val = row[sc.col];
+                if (val === '' || val === null || val === undefined || String(val).trim() === '') return;
+                if (isNaN(val)) {
+                    errors.push('第' + item.rowNum + '行：' + scStuClassLabel(stu) + ' 学生「' + stu.name + '」科目「' + sc.subjectName + '」成绩「' + String(val) + '」不是有效数字');
+                    return;
+                }
+                filled++;
+                if (existMap[stu.id + '|' + sc.subjectName + '|' + item.term + '|' + item.examName]) overwrite++;
+            });
+            if (filled === 0) emptyRows++;
+        });
+        if (overwrite > 0) warnings.push('本次将覆盖已有成绩 ' + overwrite + ' 条');
+        if (emptyRows > 0) warnings.push('有 ' + emptyRows + ' 行学生所有科目成绩为空，不会写入');
+        if ((p.items || []).length === 0 && errors.length === 0) errors.push('文件中没有可与当前范围匹配的学生，无法导入');
+        return { errors: errors, warnings: warnings };
+    }
+
+    function renderScImportPreview() {
+        var p = scImportPlan;
+        if (!p) return;
+        var issues = getScImportIssues(p);
+        var gradeNameMap = {}, classNameMap = {};
+        grades.forEach(function (g) { gradeNameMap[g.id] = g.name; });
+        classes.forEach(function (c) { classNameMap[c.id] = c.name; });
+        var html = '<div class="sc-imp-summary">' +
+            '<span class="sc-imp-pill">匹配成功 <b>' + p.items.length + '</b> 人</span>' +
+            '<span class="sc-imp-pill">无法匹配 <b style="color:#c62828;">' + p.unmatched.length + '</b> 行</span>' +
+            '<span class="sc-imp-pill">重名待核对 <b style="color:#c62828;">' + p.ambiguous.length + '</b> 条</span>' +
+            (issues.errors.length ? '<span class="sc-imp-pill" style="background:#ffebee;color:#c62828;">问题 <b>' + issues.errors.length + '</b> 处</span>' : '') +
+            '</div>';
+        if (issues.errors.length) {
+            var elist = issues.errors.slice(0, 30).map(function (e) {
+                return '<div style="margin:2px 0;">· ' + escSc(e) + '</div>';
+            }).join('');
+            if (issues.errors.length > 30) elist += '<div>… 共 ' + issues.errors.length + ' 处问题</div>';
+            html += '<div class="sc-imp-error">' +
+                '<div style="font-weight:700;margin-bottom:4px;">⛔ 文件存在 ' + issues.errors.length + ' 处问题，已禁止导入，请核实并修改文件后重新导入：</div>' +
+                elist + '</div>';
+        }
+        if (issues.warnings.length) {
+            html += '<div class="sc-imp-warn">' + issues.warnings.map(escSc).join('；') + '</div>';
+        }
+        if (p.items.length === 0 && p.unmatched.length === 0 && p.ambiguous.length === 0) {
+            html += '<div style="color:var(--ds-text-3);padding:20px;text-align:center;">未解析到有效数据</div>';
+        }
+        if (p.unmatched.length) {
+            html += '<div class="sc-imp-warn" style="border-color:#1976d2;">ℹ️ 以下 ' + p.unmatched.length + ' 名学生在当前范围名册中<b>未精确匹配</b>，' +
+                '可能是姓名用字差异（如同音字、形近字）。请核实：点选系统内可能的姓名即可自动匹配；若确实不在该范围，请先到「学生学籍」确认。</div>';
+            p.unmatched.forEach(function (u, idx) {
+                html += '<div class="sc-unmatch-row" data-idx="' + idx + '">' +
+                    '<div class="sc-unmatch-head">导入姓名：<b style="color:#c62828;">' + escSc(u.name) + '</b>' +
+                    (u.clsStr ? '<span class="sc-unmatch-meta">' + escSc(u.clsStr) + '</span>' : '') + '</div>';
+                if (u.candidates && u.candidates.length) {
+                    html += '<div class="sc-unmatch-cands">系统内相似姓名：';
+                    u.candidates.forEach(function (c) {
+                        var pct = (c.similarity * 100).toFixed(0);
+                        var gn = gradeNameMap[c.item.gradeId] || '', cn = classNameMap[c.item.classId] || '';
+                        html += '<button type="button" class="btn btn-outline-primary btn-sm sc-cand-btn" ' +
+                            'data-sid="' + escSc(c.item.id) + '" data-idx="' + idx + '" ' +
+                            'title="点击将「' + escSc(u.name) + '」匹配为「' + escSc(c.name) + '」">' +
+                            escSc(c.name) +
+                            '<span class="sc-cand-meta">' + escSc(gn + cn) + '</span>' +
+                            '<span class="sc-cand-sim">' + pct + '%</span>' +
+                            '</button>';
+                    });
+                    html += '</div>';
+                } else {
+                    html += '<div class="sc-unmatch-cands" style="color:var(--ds-text-3);">未找到相似姓名</div>';
+                }
+                html += '</div>';
+            });
+        }
+        if (p.ambiguous.length) {
+            html += '<div class="sc-imp-warn">⚠ 重名无法确定：' + p.ambiguous.map(escSc).join('；') + '</div>';
+        }
+        $('#scImportBody').html(html);
+        // 有错误时禁用「确认导入」，只能取消/关闭返回修改文件
+        $('#sc-imp-ok').prop('disabled', issues.errors.length > 0);
+    }
+
+    $(document).on('click', '.sc-cand-btn', function () {
+        var idx = parseInt($(this).data('idx'), 10);
+        var sid = $(this).data('sid');
+        if (!scImportPlan || !scImportPlan.unmatched[idx]) return;
+        var u = scImportPlan.unmatched[idx];
+        scManualMatches[u.name + '|' + (u.clsStr || '')] = sid;
+        buildScImportPlan({ rows: scImportRows, subjCols: scImportPlan.subjCols });
+        renderScImportPreview();
+    });
+
+    $('#sc-imp-ok').on('click', function () {
+        SJ.AdminGuard.requireAuth('导入成绩', function () {
+        if (!scImportPlan) { scImportModal.hide(); return; }
+        var p = scImportPlan;
+        // 写库前再次校验：只要存在错误，整份文件一条都不写入
+        var issues = getScImportIssues(p);
+        if (issues.errors.length) {
+            SJ.Utils.alert('文件存在 ' + issues.errors.length + ' 处问题，已禁止导入，请核实并修改文件后重新导入');
+            return;
+        }
+        if (p.items.length === 0) { SJ.Utils.alert('没有可导入的匹配记录'); return; }
+        var allScores = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        var successCount = 0;
+        var matchedStuIds = {};
+        p.items.forEach(function (item) {
+            var stu = item.student, row = item.row;
+            p.subjCols.forEach(function (sc) {
+                var val = row[sc.col];
+                if (val === '' || val === null || val === undefined || String(val).trim() === '' || isNaN(val)) return;
+                var score = Math.round(parseFloat(val) * 100) / 100;
+                var matchIdx = -1;
+                for (var k = 0; k < allScores.length; k++) {
+                    if (allScores[k].studentId === stu.id && allScores[k].subject === sc.subjectName &&
+                        allScores[k].term === item.term && allScores[k].examName === item.examName) {
+                        matchIdx = k; break;
+                    }
+                }
+                var rec = {
+                    studentId: stu.id, subject: sc.subjectName, score: score,
+                    examName: item.examName, examType: item.examName,
+                    term: item.term, examDate: item.examDate
+                };
+                if (matchIdx >= 0) {
+                    rec.id = allScores[matchIdx].id;
+                    allScores[matchIdx] = Object.assign({}, allScores[matchIdx], rec);
+                } else {
+                    rec.id = SJ.Utils.genId('SC');
+                    allScores.push(rec);
+                }
+                if (item.term === entryState.term && item.examName === entryState.examName) {
+                    var key = stu.id + '|' + sc.subjectId;
+                    entryState.scoreMap[key] = { score: score, dirty: false, id: rec.id };
+                }
+                matchedStuIds[stu.id] = true;
+                successCount++;
+            });
+        });
+        SJ.Dao.save(SJ.KEYS.SCORES, allScores);
+        scImportModal.hide();
+        renderScoreGrid();
+        var msg = '导入完成：成功写入 ' + successCount + ' 条成绩';
+        if (successCount > 0) msg += '，覆盖 ' + Object.keys(matchedStuIds).length + ' 名学生';
+        if (p.unmatched.length) msg += '；' + p.unmatched.length + ' 行未匹配（已跳过）';
+        if (p.ambiguous.length) msg += '；重名 ' + p.ambiguous.length + ' 条';
+        SJ.Utils.alert(msg);
+        });
+    });
+
+    $('#scoreImportFile').on('change', function (e) {
+        var file = e.target.files[0];
+        if (!file) return;
+        var XLSX = ExcelExport.XLSX;
+        if (!XLSX) { SJ.Utils.alert('未检测到 xlsx 库'); return; }
+        var reader = new FileReader();
+        reader.onerror = function () { try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e) { alert('文件读取失败，请重试'); } };
+        reader.onload = function (ev) {
+            try {
+                var data = new Uint8Array(ev.target.result);
+                var wb = XLSX.read(data, { type: 'array' });
+                var subjNameMap = {};
+                subjects.forEach(function (sb) { subjNameMap[sb.name] = sb.id; });
+                var masterSubjCols = null;
+                var sawNameHeader = false;
+                var dataSheetCount = 0;
+                var rows = [];
+
+                // 支持分工作表：逐个工作表解析（综合模板只有 1 个表，分班模板每班 1 个表）
+                wb.SheetNames.forEach(function (sheetName) {
+                    var aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+                    if (!aoa || aoa.length < 2) return;
+
+                    // 自动定位表头行：模板首行是合并标题，需在前 10 行内找含「姓名」的行
+                    var headerIdx = -1;
+                    for (var hr = 0; hr < Math.min(aoa.length, 10); hr++) {
+                        var hrRow = aoa[hr] || [];
+                        for (var hc = 0; hc < hrRow.length; hc++) {
+                            if (String(hrRow[hc]).trim() === '姓名') { headerIdx = hr; break; }
+                        }
+                        if (headerIdx >= 0) break;
+                    }
+                    if (headerIdx < 0) return;   // 该工作表不是成绩表，跳过
+                    sawNameHeader = true;
+
+                    var headRow = aoa[headerIdx];
+                    var noCol = -1, nameCol = -1, clsCol = -1, seqCol = -1;
+                    var sheetSubjCols = [];
+                    for (var c = 0; c < headRow.length; c++) {
+                        var h = String(headRow[c]).trim();
+                        if (h === '学籍号' || h === '学号') noCol = c;
+                        else if (h === '姓名') nameCol = c;
+                        else if (h === '年级班级' || h === '班级' || h === '班级名称') clsCol = c;
+                        else if (h === '序号') seqCol = c;
+                        else if (subjNameMap[h]) sheetSubjCols.push({ col: c, subjectName: h, subjectId: subjNameMap[h] });
+                    }
+                    if (sheetSubjCols.length === 0) return;
+                    if (!masterSubjCols) masterSubjCols = sheetSubjCols;
+                    var colBySubject = {};
+                    sheetSubjCols.forEach(function (sc) { colBySubject[sc.subjectName] = sc.col; });
+
+                    // 从标题行识别考试类型（模板/导出的标题已写明，如「第一单元测试」「期中考试」）
+                    var titleText = '';
+                    for (var t = 0; t < headerIdx; t++) {
+                        var tr = aoa[t] || [];
+                        for (var tc = 0; tc < tr.length; tc++) {
+                            var tv = String(tr[tc] || '').trim();
+                            if (tv) { titleText += tv; break; }
+                        }
+                    }
+                    var fileExamName = entryState.examName;
+                    var hitName = '';
+                    examTypes.forEach(function (et) {
+                        if (et.name && titleText.indexOf(et.name) >= 0 && et.name.length > hitName.length) hitName = et.name;
+                    });
+                    if (hitName) fileExamName = hitName;
+
+                    var sheetRowCount = 0;
+                    for (var i = headerIdx + 1; i < aoa.length; i++) {
+                        var row = aoa[i];
+                        var isEmpty = row.every(function (cc) { return cc === '' || cc === null || cc === undefined; });
+                        if (isEmpty) continue;
+                        // 带「序号」列的导出文件：统计/汇总行的序号为空，直接跳过
+                        if (seqCol >= 0 && String(row[seqCol] || '').trim() === '') continue;
+                        var no = noCol >= 0 ? String(row[noCol] || '').trim() : '';
+                        var sname = String(row[nameCol] || '').trim();
+                        var clsStr = clsCol >= 0 ? String(row[clsCol] || '').trim() : '';
+                        if (!sname) continue;
+                        // 各工作表列顺序可能不同，统一按主科目列归一化
+                        var normRow = [];
+                        masterSubjCols.forEach(function (sc) {
+                            var srcCol = colBySubject[sc.subjectName];
+                            normRow[sc.col] = srcCol === undefined ? '' : row[srcCol];
+                        });
+                        rows.push({
+                            row: normRow, no: no, sname: sname, clsStr: clsStr, rowNum: i + 1,
+                            term: entryState.term,
+                            examName: fileExamName,
+                            examDate: entryState.examDate
+                        });
+                        sheetRowCount++;
+                    }
+                    if (sheetRowCount > 0) dataSheetCount++;
+                });
+
+                if (!sawNameHeader) { SJ.Utils.alert('未找到"姓名"列，表头需包含"姓名"'); return; }
+                if (!masterSubjCols) { SJ.Utils.alert('未找到匹配的科目列，科目名需与系统一致'); return; }
+                if (rows.length === 0) { SJ.Utils.alert('未解析到有效学生数据'); return; }
+
+                scManualMatches = {};
+                buildScImportPlan({ rows: rows, subjCols: masterSubjCols, allScope: dataSheetCount > 1 });
+                renderScImportPreview();
+                scImportModal.show();
+            } catch (err) {
+                SJ.Utils.alert('解析Excel失败：' + err.message);
+            }
+        };
+        reader.onerror = function () { SJ.Utils.alert('读取文件失败'); };
+        reader.readAsArrayBuffer(file);
+    });
+
+
+    // 构建单个班级/范围的成绩工作表数据 { headers, rows, sheetName }
+    // 参考文件是 115% 缩放下保存的，导出统一放大 15% 保持视觉一致；
+    // SheetJS 写 xlsx 时会在这基础上再加约 0.832 字符内边距，这里一并反向扣除
+    var COL_W_PAD = 0.83203125;
+    var COL_W_SCALE = 1.15;
+    function colWch(w) { return Math.round((w * COL_W_SCALE - COL_W_PAD) * 100000) / 100000; }
+    function buildScoreSheetData(scopeStudents, scopeSheetName, rank1Name) {
+        // 只输出有成绩数据的学科列，避免该班未开设/未录入的学科出现整列空白
+        var sheetSubjects = subjects.filter(function (sb) {
+            return scopeStudents.some(function (s) {
+                var cell = entryState.scoreMap[s.id + '|' + sb.id] || {};
+                return cell.score !== null && cell.score !== undefined && cell.score !== '' && !isNaN(cell.score);
+            });
+        });
+        if (!sheetSubjects.length) sheetSubjects = subjects;
+        var _clsMap = {}; classes.forEach(function (c) { _clsMap[c.id] = c.name; });
+        var _grdMap = {}; grades.forEach(function (g) { _grdMap[g.id] = g.name; });
+        var headers = [
+            { key: 'index', text: '序号', w: 5.625 },
+            { key: 'studentNo', text: '学籍号', w: 15.75 },
+            { key: 'name', text: '姓名', w: 10.375 },
+            { key: 'className', text: '年级班级', w: 11.625 }
+        ];
+        sheetSubjects.forEach(function (s) { headers.push({ key: 'subj_' + s.id, text: s.name, w: 8.25 }); });
+        headers.push({ key: 'total', text: '总分', w: 10.375 });
+        headers.push({ key: 'avg', text: '平均分', w: 8.375 });
+        headers.push({ key: 'rank1', text: rank1Name, w: 5.625 });
+
+        var rows = [];
+        scopeStudents.forEach(function (s) {
+            var row = {
+                studentNo: s.studentNo, name: s.name,
+                className: (_grdMap[s.gradeId] || '') + (_clsMap[s.classId] || '')
+            };
+            var total = 0, count = 0;
+            sheetSubjects.forEach(function (sb) {
+                var key = s.id + '|' + sb.id;
+                var cell = entryState.scoreMap[key] || {};
+                row['subj_' + sb.id] = cell.score === null || cell.score === '' ? '' : cell.score;
+                if (row['subj_' + sb.id] !== '' && !isNaN(row['subj_' + sb.id])) {
+                    total += parseFloat(row['subj_' + sb.id]); count++;
+                }
+            });
+            row.total = count === 0 ? '' : total.toFixed(2);
+            row.avg = count === 0 ? '' : (total / count).toFixed(2);
+            row._total = count === 0 ? null : total;
+            row._avg = count === 0 ? 0 : (total / count);
+            row._count = count;
+            rows.push(row);
+        });
+        var sorted = rows.slice().sort(function (a, b) {
+            if (a._count === 0 && b._count === 0) return 0;
+            if (a._count === 0) return 1;
+            if (b._count === 0) return -1;
+            if (b._avg !== a._avg) return b._avg - a._avg;
+            if ((b._total || 0) !== (a._total || 0)) return (b._total || 0) - (a._total || 0);
+            return (a.studentNo || '').localeCompare(b.studentNo || '');
+        });
+        sorted.forEach(function (r, i) { r.rank1 = r._count === 0 ? '' : (i + 1); r.index = i + 1; });
+        rows = sorted.slice();
+        var _passStuCount = 0, _stuWithScore = 0;
+        rows.forEach(function (r) {
+            if (r._count > 0) { _stuWithScore++; if (r._avg >= entryState.passScore) _passStuCount++; }
+        });
+        rows.forEach(function (r) { delete r._total; delete r._avg; delete r._count; });
+
+        var _totalVals = rows.filter(function (r) { return r.total !== ''; }).map(function (r) { return parseFloat(r.total); });
+        var _totalSum = _totalVals.length === 0 ? '' : _totalVals.reduce(function (a, b) { return a + b; }, 0).toFixed(2);
+        var _totalAvg = _totalVals.length === 0 ? '' : (_totalVals.reduce(function (a, b) { return a + b; }, 0) / _totalVals.length).toFixed(2);
+        var _subjPassRates = {};
+        sheetSubjects.forEach(function (sb) {
+            var _pc = 0, _tc = 0;
+            rows.forEach(function (r) {
+                var val = r['subj_' + sb.id];
+                if (val !== '' && !isNaN(val)) { _tc++; if (parseFloat(val) >= entryState.passScore) _pc++; }
+            });
+            _subjPassRates[sb.id] = _tc === 0 ? '-' : (_pc / _tc * 100).toFixed(2) + '%';
+        });
+        var _totalPassRate = _stuWithScore === 0 ? '-' : (_passStuCount / _stuWithScore * 100).toFixed(2) + '%';
+
+        var statRow1 = {};
+        headers.forEach(function (h) {
+            if (h.key === 'index') statRow1[h.key] = '班级/全校总分';
+            else if (h.key === 'total') statRow1[h.key] = _totalSum;
+            else if (h.key === 'avg') statRow1[h.key] = _totalAvg;
+            else statRow1[h.key] = '';
+        });
+        rows.push(statRow1);
+        var statRow2 = {};
+        headers.forEach(function (h) {
+            if (h.key === 'index') statRow2[h.key] = '及格率(各科按单科/总分按平均分≥' + entryState.passScore + '分)';
+            else if (h.key === 'total') statRow2[h.key] = _totalPassRate;
+            else if (h.key.indexOf('subj_') === 0) statRow2[h.key] = _subjPassRates[h.key.replace('subj_', '')] || '';
+            else statRow2[h.key] = '';
+        });
+        rows.push(statRow2);
+        return { headers: headers, rows: rows, sheetName: scopeSheetName };
+    }
+
+    // 导出当前成绩单为 Excel
+    $content.on('click', '#et-export-btn', function () {
+        var allScores = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        if (!currentTerm || !allScores.some(function (s) { return s.term === currentTerm; })) {
+            SJ.Utils.alert('系统暂无数据，不支持导出/清除', 'warning');
+            return;
+        }
+        var classStudents = getClassStudents();
+        if (classStudents.length === 0) { SJ.Utils.alert('请先载入成绩'); return; }
+
+        var mode = $('#score-export-mode').val() || 'all';
+        var _grdMap = {}, _clsMap = {};
+        grades.forEach(function (g) { _grdMap[g.id] = g.name; });
+        classes.forEach(function (c) { _clsMap[c.id] = c.name; });
+
+        // 由 buildScoreSheetData 返回的 {headers, rows} 构建带 R1 标题 + R2 表头 的 AOA
+        function buildScoreAOA(d, sheetTitle) {
+            var headerTexts = d.headers.map(function (h) { return h.text; });
+            var aoa = [[sheetTitle], headerTexts];
+            d.rows.forEach(function (r) {
+                aoa.push(d.headers.map(function (h) {
+                    var v = r[h.key];
+                    return v === undefined || v === null ? '' : v;
+                }));
+            });
+            return aoa;
+        }
+        // 统一导出样式（与「下载模板」及其它模块口径一致）：
+        // R1 标题等线 20 号红加粗居中、R2 表头等线 14 号加粗浅蓝底、数据行等线 14 号细黑边，
+        // 末尾两行统计（总分/及格率）加粗，并统一行高、冻结表头、A4 横向打印
+        function applyScoreSheetStyle(ws, headerCount, rowsN) {
+            var merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headerCount - 1 } }];
+            // 底部两行统计（班级/全校总分、及格率）：A~D（序号/学籍号/姓名/年级班级）合并成一格
+            for (var mr = Math.max(2, rowsN - 2); mr < rowsN; mr++) {
+                merges.push({ s: { r: mr, c: 0 }, e: { r: mr, c: 3 } });
+            }
+            ws['!merges'] = merges;
+            ExcelExport.applyStandardSheetStyle(ws, headerCount, rowsN, { hasFooter: false, leftAlignCols: [] });
+            for (var r = Math.max(2, rowsN - 2); r < rowsN; r++) {
+                for (var c = 0; c < headerCount; c++) {
+                    var ad = XLSX.utils.encode_cell({ r: r, c: c });
+                    if (!ws[ad]) continue;
+                    var src = ws[ad].s || {};
+                    ws[ad].s = {
+                        font: { name: '等线', sz: 14, bold: true },
+                        alignment: src.alignment,
+                        border: src.border
+                    };
+                }
+            }
+            // 合并后的统计说明文字可能折行，加高行以完整显示
+            if (ws['!rows']) {
+                for (var hr = Math.max(2, rowsN - 2); hr < rowsN; hr++) ws['!rows'][hr] = { hpt: 40 };
+            }
+        }
+
+        var wb = XLSX.utils.book_new();
+        var sheetName = '';
+        if (mode === 'byclass') {
+            var byClass = {};
+            classStudents.forEach(function (s) {
+                (byClass[s.classId] = byClass[s.classId] || []).push(s);
+            });
+            Object.keys(byClass).forEach(function (cid) {
+                var c = classes.filter(function (cc) { return cc.id === cid; })[0];
+                var sn = ((_grdMap[c ? c.gradeId : ''] || '') + (c ? c.name : '')).substring(0, 31);
+                var d = buildScoreSheetData(byClass[cid], sn, '名次');
+                var sheetTitle = ExcelExport.buildExportTitle(entryState.term, entryState.examName + '成绩（' + sn + '）');
+                var aoa = buildScoreAOA(d, sheetTitle);
+                var ws = XLSX.utils.aoa_to_sheet(aoa);
+                ws['!cols'] = d.headers.map(function (h) { return { wch: colWch(h.w) }; });
+                applyScoreSheetStyle(ws, d.headers.length, aoa.length);
+                XLSX.utils.book_append_sheet(wb, ws, sn.replace(/[:\\\/\?\*\[\]]/g, '_'));
+            });
+        } else {
+            var rank1Name = '';
+            if (entryState.gradeId === '__ALL__') { rank1Name = '全校名次'; sheetName = '全校'; }
+            else if (entryState.classId === '__ALL__') {
+                var g = grades.filter(function (gg) { return gg.id === entryState.gradeId; })[0];
+                rank1Name = '年级名次'; sheetName = (g ? g.name : '') + '全年级';
+            } else {
+                var g2 = grades.filter(function (gg) { return gg.id === entryState.gradeId; })[0];
+                var c2 = classes.filter(function (cc) { return cc.id === entryState.classId; })[0];
+                rank1Name = '名次'; sheetName = (g2 ? g2.name : '') + (c2 ? c2.name : '');
+            }
+            var d2 = buildScoreSheetData(classStudents, sheetName, rank1Name);
+            var sheetTitle2 = ExcelExport.buildExportTitle(entryState.term, entryState.examName + '成绩（' + sheetName + '）');
+            var aoa2 = buildScoreAOA(d2, sheetTitle2);
+            var ws2 = XLSX.utils.aoa_to_sheet(aoa2);
+            ws2['!cols'] = d2.headers.map(function (h) { return { wch: colWch(h.w) }; });
+            applyScoreSheetStyle(ws2, d2.headers.length, aoa2.length);
+            XLSX.utils.book_append_sheet(wb, ws2, sheetName.substring(0, 31).replace(/[:\\\/\?\*\[\]]/g, '_'));
+        }
+        var label = mode === 'byclass' ? (entryState.examName + '成绩（分班）') : (entryState.examName + sheetName);
+        var fn = ExcelExport.makeFileName(entryState.term, label, '导出').replace(/[\\/:*?"<>|]/g, '_');
+        ExcelExport.saveWorkbook(wb, fn);
+        SJ.Utils.alert('导出成功', 'success');
+    });
+
+    // 下载成绩导入模板
+    $content.on('click', '#et-template-btn', function () {
+        if (!currentTerm) { SJ.Utils.alert('请先选择学年学期', 'warning'); return; }
+        if (!entryState.gradeId && !entryState.classId) { SJ.Utils.alert('请先选择年级/班级范围', 'warning'); return; }
+        var mode = $('#score-export-mode').val() || 'all';
+        var templateName = mode === 'byclass' ? '学生成绩分班导入模板' : '学生成绩导入模板';
+        var baseHeaders = ['学籍号', '姓名', '年级班级'];
+        subjects.forEach(function (s) { baseHeaders.push(s.name); });
+        var COLS = baseHeaders.length;
+        var _grdMap = {}, _clsMap = {};
+        grades.forEach(function (g) { _grdMap[g.id] = g.name; });
+        classes.forEach(function (c) { _clsMap[c.id] = c.name; });
+        var wb = XLSX.utils.book_new();
+
+        function makeSheet(stuList, sheetName) {
+            // R1 标题 + R2 表头 + R3+ 数据
+            var aoa = [
+                [ExcelExport.buildExportTitle(currentTerm, (entryState.examName || '') + templateName)],
+                baseHeaders.slice()
+            ];
+            stuList.forEach(function (s) {
+                aoa.push([s.studentNo || '', s.name || '', (_grdMap[s.gradeId] || '') + (_clsMap[s.classId] || '')]);
+            });
+            var ws = XLSX.utils.aoa_to_sheet(aoa);
+            // 列宽与成绩导出保持一致：学籍号 15.75、姓名 10.375、年级班级 11.625、各学科 8.25
+            var tplWidths = [15.75, 10.375, 11.625];
+            while (tplWidths.length < COLS) tplWidths.push(8.25);
+            ws['!cols'] = tplWidths.map(function (w) { return { wch: colWch(w) }; });
+            ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }];
+            ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { hasFooter: false, leftAlignCols: [] });
+            XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31).replace(/[:\\\/\?\*\[\]]/g, '_'));
+        }
+
+        if (mode === 'byclass') {
+            var scope = getClassStudents();
+            var byClass = {};
+            scope.forEach(function (s) { (byClass[s.classId] = byClass[s.classId] || []).push(s); });
+            Object.keys(byClass).forEach(function (cid) {
+                var c = classes.filter(function (cc) { return cc.id === cid; })[0];
+                var sn = (_grdMap[c ? c.gradeId : ''] || '') + (c ? c.name : '');
+                makeSheet(byClass[cid], sn);
+            });
+            if (!wb.SheetNames.length) makeSheet([], '成绩模板');
+        } else {
+            makeSheet(getClassStudents(), '成绩模板');
+        }
+        var fn = ExcelExport.makeFileName(currentTerm, templateName).replace(/[\\/:*?"<>|]/g, '_');
+        ExcelExport.saveWorkbook(wb, fn);
+        SJ.Utils.alert('模板已下载', 'info');
+    });
+
+    /* =======================================================================
+     *  TAB2: 多维成绩查询
+     * ===================================================================== */
+    var queryState = {
+        gradeId: '', classId: '', studentId: '',
+        examType: '', subject: '', term: SJ.Utils.getCurrentTerm(), keyword: ''
+    };
+
+    function renderTab2() {
+        var html =
+            '<div class="panel">' +
+              '<div class="panel-toolbar">' +
+                '<div class="search-box">' +
+                  '<div class="d-flex flex-wrap gap-2 align-items-end">' +
+                    '<div><label class="form-label mb-1 text-muted" style="font-size:12px;">年级</label>' +
+                      '<select class="form-select form-select-sm" id="q-grade" style="width:var(--ds-col-w-120);">' +
+                        '<option value="">全部</option>' +
+                        grades.map(function (g) { return '<option value="' + g.id + '">' + SJ.Utils.escape(g.name) + '</option>'; }).join('') +
+                      '</select>' +
+                    '</div>' +
+                    '<div><label class="form-label mb-1 text-muted" style="font-size:12px;">班级</label>' +
+                      '<select class="form-select form-select-sm" id="q-class" style="width:var(--ds-col-w-150);"><option value="">全部</option></select>' +
+                    '</div>' +
+                    '<div><label class="form-label mb-1 text-muted" style="font-size:12px;">学生</label>' +
+                      '<select class="form-select form-select-sm" id="q-student" style="width:var(--ds-col-w-140);"><option value="">全部</option></select>' +
+                    '</div>' +
+                    '<div><label class="form-label mb-1 text-muted" style="font-size:12px;">考试类型</label>' +
+                      '<select class="form-select form-select-sm" id="q-exam" style="width:var(--ds-col-w-120);">' +
+                        '<option value="">全部</option>' +
+                        examTypes.map(function (et) { return '<option value="' + SJ.Utils.escape(et.name) + '">' + SJ.Utils.escape(et.name) + '</option>'; }).join('') +
+                      '</select>' +
+                    '</div>' +
+                    '<div><label class="form-label mb-1 text-muted" style="font-size:12px;">学科</label>' +
+                      '<select class="form-select form-select-sm" id="q-subj" style="width:var(--ds-col-w-120);">' +
+                        '<option value="">全部</option>' +
+                        subjects.map(function (s) { return '<option value="' + SJ.Utils.escape(s.name) + '">' + SJ.Utils.escape(s.name) + '</option>'; }).join('') +
+                      '</select>' +
+                    '</div>' +
+                    '<div><label class="form-label mb-1 text-muted" style="font-size:12px;">学期</label>' +
+                      '<input type="text" class="form-control form-control-sm" id="q-term" value="' + SJ.Utils.escape(queryState.term) + '" style="width:var(--ds-col-w-170);" placeholder="如：2024-2025第一学期（清空则查全部）">' +
+                    '</div>' +
+                    '<input type="text" class="form-control form-control-sm" placeholder="姓名/学籍号/考试名 搜索" id="q-kw" style="width:var(--ds-col-w-200);">' +
+                    '<button class="btn btn-primary btn-sm" id="q-btn-search">查询</button>' +
+                    '<button class="btn btn-outline-secondary btn-sm" id="q-btn-reset">重置</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="btn-group-action">' +
+                  '<button class="btn btn-outline-danger btn-sm" id="q-batch-del">批量删除</button>' +
+                  '<span class="text-muted small ms-2" id="q-count-info">共 0 条 · 已勾选 0 项</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="table-card">' +
+                '<table class="data-table" id="qResult"></table>' +
+              '</div>' +
+            '</div>';
+        $('#tab-query').html(html);
+        refreshQueryCascades();
+        renderQueryResult();
+    }
+
+    function refreshQueryCascades() {
+        var gid = queryState.gradeId;
+        var $classSel = $('#q-class');
+        var subClasses = gid ? classes.filter(function (c) { return c.gradeId === gid; }) : classes;
+        $classSel.html('<option value="">全部</option>' +
+            subClasses.map(function (c) { return '<option value="' + c.id + '"' + (queryState.classId === c.id ? ' selected' : '') + '>' + SJ.Utils.escape(c.name) + '</option>'; }).join(''));
+        var $stuSel = $('#q-student');
+        var subStudents = students.filter(function (s) {
+            return (!gid || s.gradeId === gid) && (!queryState.classId || s.classId === queryState.classId);
+        });
+        $stuSel.html('<option value="">全部</option>' +
+            subStudents.map(function (s) { return '<option value="' + s.id + '"' + (queryState.studentId === s.id ? ' selected' : '') + '>' + SJ.Utils.escape(s.name) + '(' + SJ.Utils.escape(s.studentNo) + ')</option>'; }).join(''));
+    }
+
+    function getQueryResult() {
+        // 退学学生的历史成绩也不在成绩单中显示
+        var all = (SJ.Dao.list(SJ.KEYS.SCORES) || [])
+            .filter(function (sc) { return !_dropoutIds[sc.studentId]; });
+        var gradeMap = {}, classMap = {}, stuMap = {};
+        grades.forEach(function (g) { gradeMap[g.id] = g.name; });
+        classes.forEach(function (c) { classMap[c.id] = c.name; });
+        students.forEach(function (s) { stuMap[s.id] = s; });
+        var kw = queryState.keyword.toLowerCase();
+        return all.filter(function (sc) {
+            var s = stuMap[sc.studentId];
+            // 允许显示学生已删除的成绩记录
+            if (!s) {
+                // 学生已删除，仅按学期/考试类型/学科筛选
+                if (queryState.gradeId) return false; // 无法匹配年级
+                if (queryState.classId) return false; // 无法匹配班级
+                if (queryState.studentId && sc.studentId !== queryState.studentId) return false;
+                if (queryState.examType && sc.examType !== queryState.examType && sc.examName !== queryState.examType) return false;
+                if (queryState.subject && sc.subject !== queryState.subject) return false;
+                if (queryState.term && (sc.term || '').indexOf(queryState.term) < 0) return false;
+                if (kw) {
+                    return (sc.examName || '').toLowerCase().indexOf(kw) >= 0 ||
+                           (sc.subject || '').toLowerCase().indexOf(kw) >= 0;
+                }
+                return true;
+            }
+            if (queryState.gradeId && s.gradeId !== queryState.gradeId) return false;
+            if (queryState.classId && s.classId !== queryState.classId) return false;
+            if (queryState.studentId && sc.studentId !== queryState.studentId) return false;
+            if (queryState.examType && sc.examType !== queryState.examType && sc.examName !== queryState.examType) return false;
+            if (queryState.subject && sc.subject !== queryState.subject) return false;
+            if (queryState.term && (sc.term || '').indexOf(queryState.term) < 0) return false;
+            if (kw) {
+                return (s.name || '').toLowerCase().indexOf(kw) >= 0 ||
+                       (s.studentNo || '').toLowerCase().indexOf(kw) >= 0 ||
+                       (sc.examName || '').toLowerCase().indexOf(kw) >= 0 ||
+                       (sc.subject || '').toLowerCase().indexOf(kw) >= 0;
+            }
+            return true;
+        }).map(function (sc) {
+            var s = stuMap[sc.studentId];
+            if (!s) {
+                return Object.assign({}, sc, {
+                    _studentName: '(学生已删除)',
+                    _studentNo: '-',
+                    _gradeName: '-',
+                    _className: '-',
+                    _studentDeleted: true
+                });
+            }
+            return Object.assign({}, sc, {
+                _studentName: s.name,
+                _studentNo: s.studentNo,
+                _gradeName: gradeMap[s.gradeId] || '',
+                _className: classMap[s.classId] || ''
+            });
+        });
+    }
+
+    function renderQueryResult() {
+        var list = getQueryResult().sort(function (a, b) {
+            // 学期 desc → 考试名 → 班级 → 姓名 → 学科
+            var x = (b.term || '').localeCompare(a.term || '');
+            if (x !== 0) return x;
+            return (a._className + a._studentName + a.subject).localeCompare(b._className + b._studentName + b.subject);
+        });
+        var html = '<thead><tr>' +
+            '<th style="width:var(--ds-col-w-40);"><input type="checkbox" id="q-check-all"></th>' +
+            '<th style="width:var(--ds-col-w-50);">序号</th>' +
+            '<th>年级</th><th>班级</th><th>学籍号</th><th>姓名</th>' +
+            '<th>学期</th><th>考试类型/名称</th><th>学科</th><th>分数</th><th>等级</th><th>考试日期</th>' +
+            '<th style="width:var(--ds-col-w-150);">操作</th></tr></thead><tbody>';
+        if (list.length === 0) {
+            html += '<tr><td colspan="13" class="empty-tip">暂无符合条件的成绩记录，请调整筛选条件或前往Tab1批量录入。</td></tr>';
+        } else {
+            list.forEach(function (sc, idx) {
+                var lv = sc.score >= 90 ? '优秀' : (sc.score >= 75 ? '良好' : (sc.score >= 60 ? '及格' : '不及格'));
+                var lvCls = sc.score >= 90 ? 'score-level-high' : (sc.score >= 75 ? 'score-level-mid' : (sc.score >= 60 ? '' : 'score-level-low'));
+                var nameCell;
+                if (sc._studentDeleted) {
+                    nameCell = '<span class="text-muted" title="学生已删除">（已删除）</span>';
+                } else {
+                    nameCell = '<a class="name-link" href="student-detail.html?id=' + sc.studentId + '">' + SJ.Utils.escape(sc._studentName) + '</a>';
+                }
+                html += '<tr>' +
+                    '<td><input type="checkbox" class="q-row-check" data-id="' + sc.id + '"></td>' +
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._gradeName) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._className) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._studentNo) + '</td>' +
+                    '<td>' + nameCell + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc.term || '-') + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc.examName || '-') + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc.subject) + '</td>' +
+                    '<td style="font-weight:600;">' + sc.score + '</td>' +
+                    '<td><span class="' + lvCls + '">' + lv + '</span></td>' +
+                    '<td>' + SJ.Utils.escape(sc.examDate || '-') + '</td>' +
+                    '<td style="white-space:nowrap;">' +
+                      '<button class="btn btn-outline-primary btn-sm me-1 btn-q-edit" data-id="' + sc.id + '">编辑</button>' +
+                      '<button class="btn btn-outline-danger btn-sm btn-q-del" data-id="' + sc.id + '">删除</button>' +
+                    '</td></tr>';
+            });
+        }
+        html += '</tbody>';
+        $('#qResult').html(html);
+        updateQCountInfo();
+    }
+
+    function updateQCountInfo() {
+        var rowCbs = $('#qResult .q-row-check');
+        var total = rowCbs.length;
+        var checked = rowCbs.filter(function(){ return this.checked; }).length;
+        $('#q-count-info').text('共 ' + total + ' 条 · 已勾选 ' + checked + ' 项');
+        var cbAll = document.getElementById('q-check-all');
+        if (cbAll) {
+            cbAll.checked = total > 0 && checked === total;
+            cbAll.indeterminate = checked > 0 && checked < total;
+        }
+    }
+
+    $('#tab-query').on('change', '#q-grade', function () {
+        queryState.gradeId = $(this).val();
+        queryState.classId = '';
+        queryState.studentId = '';
+        refreshQueryCascades();
+        renderQueryResult();
+    });
+    $('#tab-query').on('change', '#q-class', function () {
+        queryState.classId = $(this).val();
+        queryState.studentId = '';
+        refreshQueryCascades();
+        renderQueryResult();
+    });
+    $('#tab-query').on('change', '#q-student', function () { queryState.studentId = $(this).val(); renderQueryResult(); });
+    $('#tab-query').on('change', '#q-exam', function () { queryState.examType = $(this).val(); renderQueryResult(); });
+    $('#tab-query').on('change', '#q-subj', function () { queryState.subject = $(this).val(); renderQueryResult(); });
+    $('#tab-query').on('click', '#q-btn-search', function () {
+        queryState.term = $.trim($('#q-term').val());
+        queryState.keyword = $.trim($('#q-kw').val());
+        renderQueryResult();
+    });
+    $('#tab-query').on('input', '#q-kw, #q-term', function () {
+        queryState.term = $.trim($('#q-term').val());
+        queryState.keyword = $.trim($('#q-kw').val());
+        renderQueryResult();
+    });
+    $('#tab-query').on('click', '#q-btn-reset', function () {
+        queryState = { gradeId: '', classId: '', studentId: '', examType: '', subject: '', term: '', keyword: '' };
+        renderTab2();
+    });
+
+    // 查询结果中的编辑按钮：复用 student-detail 里的成绩 modal 思路，这里用原生 prompt 快速编辑（简化）
+    $('#tab-query').on('click', '.btn-q-edit', function () {
+        var id = $(this).data('id');
+        var list = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        var sc = list.filter(function (x) { return x.id === id; })[0];
+        if (!sc) return;
+        SJ.Utils.prompt('修改分数（0-100）', sc.score, function(v) {
+            if (v === null || v === undefined) return;
+            v = parseFloat(v);
+            if (isNaN(v) || v < 0 || v > 1000) { SJ.Utils.alert('分数无效'); return; }
+            SJ.AdminGuard.requireAuth('修改成绩分数', function () {
+                SJ.Dao.patch(SJ.KEYS.SCORES, id, { score: v });
+                SJ.Utils.alert('已更新');
+                renderQueryResult();
+            });
+        });
+    });
+    $('#tab-query').on('click', '.btn-q-del', function () {
+        var id = $(this).data('id');
+        SJ.AdminGuard.requireAuth('删除成绩记录', function () {
+            SJ.Utils.confirm('确定删除该条成绩记录吗？', function(){
+                SJ.Dao.remove(SJ.KEYS.SCORES, id);
+                renderQueryResult();
+            });
+        });
+    });
+
+    // 全选/反选
+    $('#tab-query').on('change', '#q-check-all', function () {
+        $('#qResult .q-row-check').prop('checked', this.checked);
+        updateQCountInfo();
+    });
+    // 行勾选变化
+    $('#tab-query').on('change', '.q-row-check', function () {
+        updateQCountInfo();
+    });
+    // 批量删除
+    $('#tab-query').on('click', '#q-batch-del', function () {
+        var ids = [];
+        $('#qResult .q-row-check:checked').each(function () {
+            ids.push($(this).data('id'));
+        });
+        if (ids.length === 0) {
+            SJ.Utils.alert('请先勾选要删除的成绩记录');
+            return;
+        }
+        SJ.AdminGuard.requireAuth('批量删除成绩记录', function () {
+            SJ.Utils.confirm('确定删除选中的 ' + ids.length + ' 条成绩记录吗？', function () {
+                ids.forEach(function (id) {
+                    SJ.Dao.remove(SJ.KEYS.SCORES, id);
+                });
+                SJ.Utils.alert('已删除 ' + ids.length + ' 条成绩记录');
+                renderQueryResult();
+            });
+        });
+    });
+
+    // 查询结果打印（已移除按钮，保留代码供参考）
+    /*
+    $('#tab-query').on('click', '#q-print-btn', function () {
+        var list = getQueryResult();
+        var today = new Date();
+        var dateStr = today.getFullYear() + '年' + (today.getMonth() + 1) + '月' + today.getDate() + '日';
+
+        // 从查询条件学期提取学年
+        var academicYear = '';
+        var termVal = queryState.term || (list[0] && list[0].term) || '';
+        if (termVal) {
+            var yearMatch = termVal.match(/^(\d{4}-\d{4})/);
+            if (yearMatch) academicYear = yearMatch[1].replace('-', '—');
+        }
+        var fullTitle = academicYear ? (academicYear + ' 学年成绩汇总') : '成绩汇总';
+
+        // 文件头（与名册页面一致）
+        var headerHtml =
+            '<div style="margin-bottom:16px;">' +
+              '<div style="display:flex;align-items:center;gap:30px;margin-bottom:10px;">' +
+                '<img src="../tupian/wenjiantou.png" alt="文件头" style="max-width:var(--ds-col-w-280);height:auto;">' +
+                '<div style="flex:1;text-align:center;">' +
+                  '<h1 style="font-size:28px;color:#d32f2f;margin:0;font-weight:bold;">' + fullTitle + '</h1>' +
+                '</div>' +
+              '</div>' +
+              '<div style="border-top:3px solid #d32f2f;width:100%;"></div>' +
+            '</div>' +
+            '<div style="display:flex;gap:30px;margin-bottom:12px;font-size:14px;flex-wrap:wrap;">' +
+              '<span>学期：' + (termVal || '-') + '</span>' +
+              '<span>筛选条件：' + SJ.Utils.escape(queryState.keyword || '全部') + '</span>' +
+              '<span>共 ' + list.length + ' 条记录</span>' +
+            '</div>';
+
+        var tableHtml = '<table class="roster-print-table"><thead><tr>' +
+            '<th>序号</th><th>年级</th><th>班级</th><th>学籍号</th><th>姓名</th>' +
+            '<th>学期</th><th>考试类型</th><th>学科</th><th>分数</th><th>等级</th></tr></thead><tbody>';
+        if (list.length === 0) {
+            tableHtml += '<tr><td colspan="10" style="text-align:center;color:var(--ds-text-3);">暂无数据</td></tr>';
+        } else {
+            list.forEach(function (sc, idx) {
+                var lv = sc.score >= 90 ? '优秀' : (sc.score >= 75 ? '良好' : (sc.score >= 60 ? '及格' : '不及格'));
+                tableHtml += '<tr>' +
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._gradeName) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._className) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._studentNo) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc._studentName) + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc.term || '-') + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc.examName || '-') + '</td>' +
+                    '<td>' + SJ.Utils.escape(sc.subject) + '</td>' +
+                    '<td>' + sc.score + '</td>' +
+                    '<td>' + lv + '</td></tr>';
+            });
+        }
+        tableHtml += '</tbody></table>';
+
+        // 统计与落款（与名册一致，加 class 方便 @media print 强兜底）
+        var scoreNum = list.length;
+        var avgScore = '-';
+        if (scoreNum > 0) {
+            var sumS = list.reduce(function (a, b) { return a + parseFloat(b.score || 0); }, 0);
+            avgScore = (sumS / scoreNum).toFixed(2);
+        }
+        var passN = list.filter(function (x) { return parseFloat(x.score) >= entryState.passScore; }).length;
+        var passRate = scoreNum === 0 ? '-' : (passN / scoreNum * 100).toFixed(2) + '%';
+        var footerHtml =
+            '<div class="score-footer" style="margin-top:16px;font-size:14px;border-top:2px solid #d32f2f;padding-top:10px;">' +
+              '<div class="score-stats" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:12px;">' +
+                '<span>总记录：<b>' + scoreNum + '</b> 条</span>' +
+                '<span>平均分：<b>' + avgScore + '</b></span>' +
+                '<span>及格数(≥' + entryState.passScore + '分)：<b>' + passN + '</b> 条</span>' +
+                '<span>及格率：<b>' + passRate + '</b></span>' +
+              '</div>' +
+              '<div class="score-signoff" style="display:flex;flex-direction:column;align-items:flex-end;row-gap:4px;">' +
+                '<span><b>' + SJ.Utils.escape(SJ.SCHOOL.nameCN) + '</b></span>' +
+                '<span>' + dateStr + '</span>' +
+              '</div>' +
+            '</div>';
+
+        // 成绩汇总表格加 class，便于 @media print 中单独指定 min-width 规则
+        tableHtml = tableHtml.replace(
+            '<table class="roster-print-table">',
+            '<table class="roster-print-table score-sum-table">'
+        );
+
+        var printHtml =
+            '<div class="print-preview-overlay" id="printOverlay">' +
+              '<div class="print-preview-container">' +
+                '<div class="print-preview-toolbar no-print">' +
+                  '<span class="title">打印预览 - 成绩查询结果</span>' +
+                  '<div class="d-flex gap-2">' +
+                    '<button class="btn btn-primary btn-sm" id="btn-do-print">🖨 打印</button>' +
+                    '<button class="btn btn-secondary btn-sm" id="btn-close-print">关闭</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="print-preview-body">' +
+                  '<div class="print-paper">' +
+                    headerHtml +
+                    tableHtml +
+                    footerHtml +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        // 追加到 body 直接子节点，避免 @media print 级联误伤导致打样空白
+        $('body').append(printHtml);
+        $('#printOverlay').on('click', function (e) { if (e.target === this) { $(this).remove(); restoreMainContent(); } });
+        $('#btn-close-print').on('click', function () { $('#printOverlay').remove(); restoreMainContent(); });
+        $('#btn-do-print').on('click', function () {
+            hideMainContent();
+            setTimeout(function () {
+                try { window.print(); } catch (e) { console.error(e); }
+                setTimeout(restoreMainContent, 500);
+            }, 300);   // 延时 300ms，等 @media print 级联彻底生效
+        });
+    });
+
+    // 查询结果导出 Excel
+    $('#tab-query').on('click', '#q-export-btn', function () {
+        var list = getQueryResult();
+        var headers = [
+            { key: 'index', text: '序号', w: 6 },
+            { key: '_gradeName', text: '年级', w: 10 },
+            { key: '_className', text: '班级', w: 12 },
+            { key: '_studentNo', text: '学籍号', w: 14 },
+            { key: '_studentName', text: '姓名', w: 10 },
+            { key: 'term', text: '学期', w: 20 },
+            { key: 'examName', text: '考试类型', w: 16 },
+            { key: 'subject', text: '学科', w: 10 },
+            { key: 'score', text: '分数', w: 8 },
+            { key: 'examDate', text: '考试日期', w: 14 }
+        ];
+        var rows = list.map(function (sc, idx) {
+            return Object.assign({}, sc, { index: idx + 1 });
+        });
+        ExcelExport.exportCustom(headers, rows, '成绩汇总', ExcelExport.makeFileName(currentTerm, '成绩汇总', '导出')).then(function (ok) {
+            SJ.Utils.alert(ok ? '导出成功' : '导出失败');
+        });
+    });
+    */
+
+    /* ================= 初始化 ================= */
+    // 给 SJ.Utils 补充 defaultTerm 函数
+    SJ.Utils.defaultTerm = function () {
+        var d = new Date(); var y = d.getFullYear(); var m = d.getMonth() + 1;
+        return m >= 9 ? (y + '-' + (y + 1) + '学年第一学期') : ((y - 1) + '-' + y + '学年第二学期');
+    };
+
+    /* 性能：Tab2「多维成绩查询」初始是隐藏面板（.tab-pane 无 active/show）。
+       原实现在初始化时无条件 renderTab2() + renderQueryResult()，把全部学期成绩一次性铺成
+       1969 行 / 3.7 万个隐藏 DOM 节点，占整页 5.2 万节点的七成，首屏白白多花近 1 秒。
+       改为：隐藏时不构建，只在面板第一次真正显示时渲染一次（仅读 class/style，不触发排版）。 */
+    var _tab2Rendered = false;
+    function tab2Visible() {
+        var el = document.getElementById('tab-query');
+        if (!el) return false;
+        var d = el.style.display;
+        if (d && d !== 'none') return true;
+        return el.classList.contains('active') || el.classList.contains('show');
+    }
+    function ensureTab2() {
+        if (_tab2Rendered || !tab2Visible()) return;
+        _tab2Rendered = true;
+        renderTab2();
+    }
+
+    renderTab1();
+    ensureTab2();
+    try {
+        var _tab2El = document.getElementById('tab-query');
+        if (_tab2El && !_tab2Rendered) {
+            new MutationObserver(function () { ensureTab2(); }).observe(_tab2El, { attributes: true, attributeFilter: ['class', 'style'] });
+        }
+    } catch (e) {}
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

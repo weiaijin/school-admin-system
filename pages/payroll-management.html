@@ -1,0 +1,2510 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * payroll-management.html  工资表（财务处 · 按学期 + 月份管理）
+ *
+ * 依据原工资表结构，并按校内现行《教职工薪酬制度》显示 A:AD 共 30 列：
+ *   员工资料（薪资类型/工号/姓名/职位/入职日期）
+ *   出勤数据（应出勤/事假/病假/迟到/早退/旷工/代课/在岗制服/学生校服/学生校卡/实际出勤）
+ *   出勤工资、津贴、课时工资、考勤管项扣除、应发工资、员工本人签字
+ *
+ * 数据模型（sj_payroll，按 term + month 隔离）：
+ *   { id, term, month, seq, salaryType, empNo, name, position, hireDate,
+ *     dueDays, personalLeave, sickLeave, late, early, absentA, substitute,
+ *     uniform, studentUniform, studentCard, actualDays, baseSalary,
+ *     positionAllow, headAllow, duty, performance, attendance, seniority,
+ *     courseBase, courseFlex, lateDeduct, netPay, sign, createdAt, updatedAt }
+ * 明细快照（规格 §3，入账时固化；老记录缺字段时按空兜底，不回填假数据）：
+ *   perfDetails[] / deductDetails[]：{ category, name, qty, rate, amount, refId, reason }
+ *   preparedBy（制表人）、approvedBy（审批人）、signDate（签字日期，YYYY-MM-DD）
+ *
+ * 说明：基本工资、职位津贴、岗位职责津贴在表格内手动输入；其余薪资与考勤项由系统自动计算。
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>工资表 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        .pr-month-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .pr-month-tabs .lbl { font-size: var(--ds-fs-sm); color: var(--ds-text-2); font-weight: 700; }
+        .pr-stat-row { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; }
+        .pr-stat { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+        .pr-stat .lbl { color: var(--ds-text-3); font-size: var(--ds-fs-xs); }
+        .pr-stat .val { font-size: var(--ds-fs-lg); font-weight: 700; }
+        .pr-stat .v-people { color: var(--ds-accent); }
+        .pr-stat .v-money { color: var(--ds-danger); }
+        .pay-table { border-collapse: separate; border-spacing: 0; font-size: var(--ds-fs-xs); background: var(--ds-bg-elev-1); width: 100%; }
+        .pay-table th, .pay-table td {
+            border: 1px solid var(--ds-line); white-space: nowrap;
+            padding: 4px 6px; text-align: center; vertical-align: middle;
+        }
+        .pay-table thead th { position: sticky; background: var(--ds-bg-elev-2); color: var(--ds-text); font-weight: 700; z-index: 3; }
+        .pay-table thead tr:nth-child(1) th { top: 0; }
+        .pay-table thead tr:nth-child(2) th { top: var(--pr-h1, 34px); font-size: var(--ds-fs-xs); }
+        .pay-table tbody tr[data-id]:hover td:not(.pr-editable) { background: var(--ds-bg-hover); }
+        .pay-table tbody tr[data-id].pr-active-row td,
+        .pay-table tbody tr[data-id].pr-active-row:hover td { background: color-mix(in srgb, var(--ds-warn) 18%, transparent); }
+        .pay-table td.pr-name { font-weight: 600; color: var(--ds-text); }
+        .pay-table td.pr-money { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .pay-table td.pr-net { text-align: right; font-weight: 700; color: var(--ds-danger); }
+        .pay-table td.pr-editable { padding: 2px 4px; background: var(--ds-bg-sunken); }
+        .pay-table td.pr-perf-cell, .pay-table td.pr-deduct-cell { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+        .pr-inline-money {
+            width: 100%; min-width: 58px; padding: 2px 3px; border: 1px solid transparent;
+            border-radius: var(--ds-r-1); background: transparent; text-align: center; font-weight: 600;
+        }
+        .pr-inline-money:hover, .pr-inline-money:focus {
+            border-color: var(--ds-line-2); background: transparent; outline: none; box-shadow: var(--ds-ring);
+        }
+        .pr-sheet-head { flex-shrink: 0; text-align: center; padding: 4px 0 10px; }
+        .pr-sheet-title { font-size: var(--ds-fs-2xl); font-weight: 700; color: var(--ds-danger); letter-spacing: 1px; }
+        .pr-sheet-sub {
+            display: flex; justify-content: space-between; max-width: 620px;
+            margin: 6px auto 0; font-size: var(--ds-fs-sm); color: var(--ds-text-2);
+        }
+        .pr-total-row td.pr-total-label { text-align: left; }
+        /* 合计行固定在卡底：不随 tbody 滚动 */
+        .pr-total-row td { position: sticky; bottom: 0; z-index: 2; background: var(--ds-bg-elev-2); font-weight: 700; color: var(--ds-text); }
+        .pr-empty-row td { padding: 34px; color: var(--ds-text-3); font-size: var(--ds-fs-sm); }
+        .pr-rule-mask { position: fixed; inset: 0; background: rgba(4, 6, 10, .55); z-index: 1090; display: none; }
+        .pr-rule-modal {
+            position: fixed; top: 0; right: -900px; width: 760px; max-width: 96vw; height: 100vh;
+            background: var(--ds-bg-elev-1); box-shadow: var(--ds-sh-3); z-index: 1095; display: none;
+            flex-direction: column; overflow: hidden;
+        }
+        .pr-rule-head { padding: 16px 24px; background: var(--ds-bg-elev-2); border-bottom: 1px solid var(--ds-line); display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+        .pr-rule-head-title { display: flex; align-items: center; gap: 10px; }
+        .pr-rule-head-name { margin: 0; font-size: var(--ds-fs-md); font-weight: 600; letter-spacing: 1px; color: var(--ds-text); }
+        .pr-rule-head-actions { display: flex; align-items: center; gap: 12px; }
+        .pr-rule-body { flex: 1; overflow-y: auto; padding: 28px 36px; }
+        .pr-rule-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; margin: -10px 0 14px; padding: 8px 0; background: var(--ds-bg-elev-1); border-bottom: 1px solid var(--ds-line); }
+        p.pr-rule-doc { margin: 6px 0; color: var(--ds-text-2); line-height: 1.9; font-size: var(--ds-fs-md); text-align: justify; text-indent: 2em; }
+        h1.pr-rule-doc { text-align: center; font-size: 18px; font-weight: 700; color: var(--ds-text); margin: 4px 0 16px; letter-spacing: 1px; text-indent: 0; }
+        h2.pr-rule-doc { font-size: 16px; font-weight: 700; color: var(--ds-text); margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--ds-line); text-indent: 0; }
+        h3.pr-rule-doc { font-size: var(--ds-fs-md); font-weight: 700; color: var(--ds-text-2); margin: 14px 0 8px; padding-left: 10px; border-left: 4px solid var(--ds-accent); text-indent: 0; }
+        .pr-rule-note { margin: 8px 0; padding: 8px 12px; background: color-mix(in srgb, var(--ds-warn) 14%, transparent); border-left: 3px solid var(--ds-warn); border-radius: var(--ds-r-1); color: var(--ds-text-2); line-height: 1.8; font-size: var(--ds-fs-xs); text-indent: 0; }
+        .pr-rule-footer { margin-top: 28px; padding-top: 16px; border-top: 1px dashed var(--ds-line-2); text-align: right; color: var(--ds-text-3); font-size: var(--ds-fs-sm); line-height: 2; text-indent: 0; }
+        .pr-rule-doc .pr-rule-table { width: 100%; border-collapse: collapse; background: var(--ds-bg-elev-1); border: 1px solid var(--ds-line); font-size: var(--ds-fs-sm); margin: 10px 0 14px; }
+        .pr-rule-doc .pr-rule-table th { border: 1px solid var(--ds-line); padding: 8px 10px; text-align: left; background: var(--ds-bg-elev-3); color: var(--ds-text); font-weight: 700; }
+        .pr-rule-doc .pr-rule-table td { border: 1px solid var(--ds-line); padding: 7px 10px; color: var(--ds-text-2); }
+        .pr-rule-doc .pr-rule-table tr:nth-child(even) td { background: var(--ds-bg-elev-2); }
+        .pr-rule-doc .pr-rule-table th.pr-rule-head-accent { color: var(--ds-accent); }
+        .pr-rule-doc .pr-rule-tag { display: inline-block; padding: 4px 14px; border-radius: var(--ds-r-1) var(--ds-r-1) 0 0; font-size: var(--ds-fs-sm); font-weight: 700; color: var(--ds-accent-ink); margin: 10px 0 0; }
+        .pr-rule-doc .pr-rule-tag.tag-reward { background: var(--ds-ok); }
+        .pr-rule-doc .pr-rule-tag.tag-deduct { background: var(--ds-danger); }
+        .pr-rule-doc .pr-rule-tag.tag-accent { background: var(--ds-accent); }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<input type="file" id="prImportFile" accept=".xlsx,.xls" style="display:none;">
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/lib/docx.index.umd.js"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+
+<script>
+SJ.onReady(function () {
+    'use strict';
+    if (!SJ.Auth.guard()) return;
+
+    var $content = Layout.render('payroll', { title: '工资表', breadcrumb: '系统首页 / 工资表' });
+    var esc = SJ.Utils.escape;
+    var KEY = SJ.KEYS.PAYROLL;
+    var currentTerm = SJ.Utils.getCurrentTerm();
+    var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '';
+
+    // ========== 字段定义：按现行工资制度显示 A:AD（30 列） ==========
+    var FIELDS = [
+        { k: 'seq',           t: '序号',        h: '序<br>号',          x: '序\n号',          kind: 'int',  w: 4.78 },
+        { k: 'salaryType',    t: '薪资类型',    h: '薪资<br>类型',      x: '薪资\n类型',      kind: 'text', w: 6.78 },
+        { k: 'empNo',         t: '工号',        kind: 'text', w: 7 },
+        { k: 'name',          t: '姓名',        kind: 'text', w: 15, req: true },
+        { k: 'position',      t: '职位',        kind: 'text', w: 13.22 },
+        { k: 'hireDate',      t: '入职日期',    kind: 'date', w: 16.89 },
+        { k: 'dueDays',       t: '应出勤天数',  h: '应<br>出勤<br>天数', x: '应\n出勤\n天数', kind: 'num', w: 6.78 },
+        { k: 'personalLeave', t: '事假',        kind: 'num',  w: 6.78 },
+        { k: 'sickLeave',     t: '病假',        kind: 'num',  w: 6.78 },
+        { k: 'late',          t: '迟到',        kind: 'num',  w: 6.78 },
+        { k: 'early',         t: '早退',        kind: 'num',  w: 6.78 },
+        { k: 'absentA',       t: '旷工',        kind: 'num',  w: 6.78 },
+        { k: 'substitute',    t: '代课',        kind: 'num',  w: 6.78 },
+        { k: 'uniform',       t: '在岗制服',    kind: 'num',  w: 6.78 },
+        { k: 'studentUniform',t: '学生校服',    kind: 'num',  w: 6.78 },
+        { k: 'studentCard',   t: '学生校卡',    kind: 'num',  w: 6.78 },
+        { k: 'actualDays',    t: '实际出勤天数',h: '实际<br>出勤<br>天数', x: '实际\n出勤\n天数', kind: 'num', w: 6.78 },
+        { k: 'baseSalary',    t: '基本工资',    h: '基本<br>工资',      x: '基本\n工资',      kind: 'num',  w: 12.44, money: true, manual: true },
+        { k: 'positionAllow', t: '职位津贴',    h: '职位<br>津贴',      x: '职位\n津贴',      kind: 'num',  w: 6.78, money: true, manual: true },
+        { k: 'headAllow',     t: '班主任津贴',  kind: 'num',  w: 6.78, money: true },
+        { k: 'duty',          t: '岗位职责津贴',h: '岗位职责<br>津贴',  x: '岗位职责\n津贴',  kind: 'num',  w: 6.78, money: true, manual: true },
+        { k: 'performance',   t: '绩效',        kind: 'num',  w: 6.78, money: true },
+        { k: 'perfAdjust',    t: '绩效调整',    h: '绩效<br>调整',      x: '绩效\n调整',      kind: 'num',  w: 6.78, money: true, manual: true, signed: true,
+          tip: '手动加减绩效：正数加（如 50），负数减（如 -30）；绩效列 = 自动核算 + 本列' },
+        { k: 'attendance',    t: '考勤',        kind: 'num',  w: 6.78, money: true },
+        { k: 'seniority',     t: '工龄',        kind: 'num',  w: 6.78 },
+        { k: 'courseBase',    t: '基本',        kind: 'num',  w: 6.78, money: true, formT: '课时工资·基本' },
+        { k: 'courseFlex',    t: '机动',        kind: 'num',  w: 6.78, money: true, formT: '课时工资·机动' },
+        { k: 'lateDeduct',    t: '考勤管项扣除',h: '考勤管项<br>扣除',   x: '考勤管项\n扣除',   kind: 'num', w: 6.78, money: true },
+        { k: 'netPay',        t: '应发工资',    h: '应发<br>工资',      x: '应发\n工资',      kind: 'num',  w: 13.19, money: true },
+        { k: 'sign',          t: '员工本人签字',h: '员工本人<br>签字',  x: '员工本人\n签字',  kind: 'text', w: 18.04 }
+    ];
+    // 出勤字段（只读，从办公室教师考勤自动调入，工资表有单独列）
+    var ATTEND_FIELDS = [
+        { k: 'dueDays', t: '应出勤天数' },
+        { k: 'personalLeave', t: '事假', src: 'personalDays' },
+        { k: 'sickLeave', t: '病假', src: 'sickDays' },
+        { k: 'late', t: '迟到', src: 'lateTimes' },
+        { k: 'early', t: '早退', src: 'earlyTimes' },
+        { k: 'absentA', t: '旷工', src: 'absentTimes' },
+        { k: 'substitute', t: '代课', src: 'substitute' },
+        { k: 'uniform', t: '在岗制服', src: 'workUniformCtrl' },
+        { k: 'studentUniform', t: '学生校服', src: 'uniformCtrl' },
+        { k: 'studentCard', t: '学生校卡', src: 'cardCtrl' },
+        { k: 'actualDays', t: '实际出勤天数' }
+    ];
+    // 考勤扣款项（工资表无单独列 → 自动合计到「考勤管项扣除」），依据工资制度
+    var ATTEND_DEDUCT_RULES = [
+        { src: 'personalDays',    label: '事假天数', rate: 50 },
+        { src: 'personalPeriods', label: '事假节数', rate: 10 },
+        { src: 'sickDays',        label: '病假天数', rate: 20 },
+        { src: 'sickPeriods',     label: '病假节数', rate: 5 },
+        { src: 'lateTimes',       label: '迟到', rate: 10 },
+        { src: 'earlyTimes',      label: '早退', rate: 20 },
+        { src: 'absentTimes',     label: '旷工天数', rate: 100 },
+        { src: 'absentPeriods',   label: '旷工节数', rate: 20 },
+        { src: 'teachAccident',   label: '教学事故', rate: 50 },
+        { src: 'meetingLeave',    label: '周例会请假', rate: 25 },
+        { src: 'dutyDeficiency',  label: '履职欠妥', rate: 20 },
+        { src: 'workMistakes',    label: '工作失误', rate: 30 },
+        { src: 'weekDutyMistake', label: '值周失误', rate: 30 },
+        { src: 'uniformCtrl',     label: '学生未按规定穿校服', rate: 3 },
+        { src: 'cardCtrl',        label: '学生未按规定佩戴校卡', rate: 1 },
+        { src: 'workUniformCtrl', label: '教师未按规定穿岗位制服', rate: 10 },
+        { src: 'classroomDirty',  label: '教室卫生不干净', rate: 10 },
+        { src: 'envDirty',        label: '环境区卫生不干净', rate: 10 }
+    ];
+    // 考勤奖励项（自动合计到「考勤」列），依据工资制度
+    var ATTEND_REWARD_RULES = [
+        { src: 'weekDutyGood', label: '值周工作到位', rate: 10 },
+        { src: 'weekendDuty',  label: '周末及节假日值班', rate: 20 },
+        { src: 'substitute',   label: '代课', rate: 10 }
+    ];
+    // 绩效奖励项（自动合计到「绩效」列），依据工资制度
+    var PERF_REWARD_RULES = [
+        { src: 'classroomWin', label: '班级流动红旗', rate: 60 },
+        { src: 'dormWin',      label: '宿舍流动红旗', rate: 20 }
+    ];
+
+    // ========== 工具 ==========
+    function pad2(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
+    function uid() { return 'pr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6); }
+    function round2(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; }
+    // 表格内金额：0 / 空 → 不显示；整数去掉「.00」，最多保留两位小数
+    function fmtCellMoney(v) {
+        var n = round2(v);
+        if (!n) return '';
+        return String(parseFloat(n.toFixed(2)));
+    }
+    function numOr0(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+
+    // 学期对应月份：第一学期 9/10/11/12/1/2 月；第二学期 3/4/5/6/7/8 月
+    function termMonths(term) {
+        return (term && term.indexOf('第一学期') >= 0) ? [9, 10, 11, 12, 1, 2] : [3, 4, 5, 6, 7, 8];
+    }
+    var MONTHS = termMonths(currentTerm);
+
+    // ========== 状态 ==========
+    var state = { month: MONTHS[0], keyword: '' };
+
+    (function initMonth() {
+        var tm = new Date().getMonth() + 1;
+        state.month = MONTHS.indexOf(tm) >= 0 ? tm : MONTHS[0];
+    })();
+
+    // 本学期某月全部记录，按序号排序
+    function recs(month) {
+        if (!currentTerm) return [];
+        return SJ.Dao.listByTerm(KEY, currentTerm).filter(function (r) {
+            return parseInt(r.month, 10) === parseInt(month, 10);
+        }).sort(function (a, b) {
+            var sa = parseInt(a.seq, 10), sb = parseInt(b.seq, 10);
+            if (isNaN(sa)) sa = 9999;
+            if (isNaN(sb)) sb = 9999;
+            return sa - sb;
+        });
+    }
+
+    function keyOf(r) {
+        var no = $.trim(String(r.empNo || ''));
+        return no ? ('NO:' + no) : ('NAME:' + $.trim(String(r.name || '')));
+    }
+
+    // 学期开学日：第一学期 9/1，第二学期次年 3/1
+    function termStartTime(term) {
+        var m = /^(\d{4})-\d{4}/.exec(String(term || ''));
+        var y = m ? parseInt(m[1], 10) : new Date().getFullYear();
+        return (String(term).indexOf('第二学期') >= 0 ? new Date(y + 1, 2, 1) : new Date(y, 8, 1)).getTime();
+    }
+    // 该学期是否已开学
+    function termStarted(term) {
+        return Date.now() >= termStartTime(term);
+    }
+
+    // 根据当前学年学期推导某月所在的公历年
+    function yearOfMonth(month) {
+        var m = parseInt(month, 10);
+        var parts = String(currentTerm || '').split('-');
+        var y1 = parseInt(parts[0], 10);
+        var y2 = parseInt(parts[1], 10);
+        if (!y1 || !y2) return new Date().getFullYear();
+        // 第一学期（-1）：9~12 月属第一学年，1~8 月属第二学年
+        // 第二学期（-2）：均属第二学年
+        if (m >= 9 && m <= 12) return y1;
+        return y2;
+    }
+
+    // 应出勤天数：按整月天数计算（含周六、周日，满月天数）
+    function calcDueDays(month) {
+        var y = yearOfMonth(month);
+        return new Date(y, month, 0).getDate(); // 该月总天数
+    }
+
+    // 实际出勤天数 = 应出勤 - 事假 - 病假 - 旷工
+    function recalcActualDays(rec) {
+        var due = numOr0(rec.dueDays);
+        var actual = due - numOr0(rec.personalLeave) - numOr0(rec.sickLeave) - numOr0(rec.absentA);
+        rec.actualDays = Math.max(0, actual);
+        return rec.actualDays;
+    }
+
+    // 绩效 = 自动核算（流动红旗 + 成绩奖励 - 成绩罚款）+ 手工调整（可正可负）
+    function recalcPerf(rec) {
+        if (rec.perfAuto == null || isNaN(Number(rec.perfAuto))) {
+            // 老记录没有分开存：把现有绩效里属于手工调整的部分剥出来
+            rec.perfAuto = round2(numOr0(rec.performance) - numOr0(rec.perfAdjust));
+        }
+        rec.performance = round2(numOr0(rec.perfAuto) + numOr0(rec.perfAdjust));
+        return rec.performance;
+    }
+
+    // 应发工资 = 各项应发合计 - 考勤管项扣除
+    function recalcNetPay(rec) {
+        var income = numOr0(rec.baseSalary) + numOr0(rec.positionAllow) + numOr0(rec.headAllow) +
+            numOr0(rec.duty) + numOr0(rec.performance) + numOr0(rec.attendance) +
+            numOr0(rec.seniority) + numOr0(rec.courseBase) + numOr0(rec.courseFlex);
+        rec.netPay = Math.max(0, round2(income - numOr0(rec.lateDeduct)));
+        return rec.netPay;
+    }
+
+    // 确保应出勤天数已填充（未填则按月自动计算）
+    function ensureDueDays(rec) {
+        if (rec.dueDays === '' || rec.dueDays == null || isNaN(Number(rec.dueDays))) {
+            rec.dueDays = calcDueDays(rec.month || state.month);
+        }
+        return rec.dueDays;
+    }
+
+    // ========== 页面骨架 ==========
+    function renderPage() {
+        $content.addClass('is-fill');
+        $content.html(
+            '<div class="page-header">' +
+              '<div class="page-head-text">' +
+                '<h1 class="page-title">工资表</h1>' +
+                '<p class="page-desc">按学期与月份管理教职工出勤、津贴与应发工资</p>' +
+              '</div>' +
+              '<div class="ds-head-actions">' +
+                '<button class="btn btn-primary btn-sm" id="pr-btn-export">导出Excel</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="ds-stat-grid" id="pr-stats"></div>' +
+            '<div class="panel">' +
+              '<div class="panel-toolbar">' +
+                '<div class="search-box">' +
+                  '<span class="pr-month-tabs" id="pr-month-tabs"></span>' +
+                  '<input type="text" class="form-control form-control-sm" id="pr-search" placeholder="搜索姓名 / 工号 / 职位">' +
+                '</div>' +
+                '<div class="btn-group-action">' +
+                  '<button class="btn btn-sm btn-outline-secondary" id="pr-btn-import" data-keep="1">导入Excel</button>' +
+                  '<button class="btn btn-sm btn-outline-secondary" id="pr-btn-salary-rule" data-keep="1" title="查阅《教职工薪酬制度》">工资制度</button>' +
+                  '<div class="ds-more">' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary ds-more-btn" aria-haspopup="true" aria-expanded="false">' +
+                      '<i class="bi bi-three-dots" aria-hidden="true"></i><span>更多</span>' +
+                    '</button>' +
+                    '<div class="ds-menu">' +
+                      '<div class="ds-menu-label">工资表操作</div>' +
+                      '<button class="btn btn-sm btn-outline-secondary" id="pr-btn-template">下载模板</button>' +
+                      '<button class="btn btn-sm btn-outline-danger" id="pr-btn-clear">清除本月</button>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="pr-sheet-head">' +
+                '<div class="pr-sheet-title">缅甸佤邦榮玲康实业开发有限公司在职人员工资表（榮玲康胶队中小学）</div>' +
+                '<div class="pr-sheet-sub"><span>部门：' + esc(schoolName) + '</span><span id="pr-sheet-month">月份：' + state.month + '月份</span></div>' +
+              '</div>' +
+              '<div class="table-card">' +
+                '<table class="data-table pay-table">' +
+                  '<thead>' +
+                    '<tr>' + headRow1() + '</tr>' +
+                    '<tr>' + headRow2() + '</tr>' +
+                  '</thead>' +
+                  '<tbody id="pr-tbody"></tbody>' +
+                '</table>' +
+              '</div>' +
+            '</div>'
+        );
+        bindEvents();
+        renderMonthTabs();
+        syncRoster();   // 打开页面即自动从教职工名册载入（静默，不弹框、不覆盖工资数据）
+        renderBody();
+        syncHeadOffset();
+        $(window).off('resize.payroll').on('resize.payroll', syncHeadOffset);
+    }
+
+    // 两级表头吸顶：第二行表头的 top 偏移取第一行的实际高度
+    function syncHeadOffset() {
+        var table = document.querySelector('.pay-table');
+        if (!table) return;
+        var tr1 = table.querySelector('thead tr');
+        if (!tr1) return;
+        table.style.setProperty('--pr-h1', Math.round(tr1.getBoundingClientRect().height) + 'px');
+    }
+
+    function headRow1() {
+        return '<th rowspan="2">序<br>号</th>' +
+            '<th colspan="5">员工资料</th>' +
+            '<th colspan="11">出勤数据（单位：天）</th>' +
+            '<th>出勤工资</th>' +
+            '<th colspan="6">津贴</th>' +
+            '<th colspan="2">课时工资</th>' +
+            '<th rowspan="2">考勤管项<br>扣除</th>' +
+            '<th rowspan="2">应发<br>工资</th>' +
+            '<th rowspan="2">员工本人<br>签字</th>';
+    }
+
+    function headRow2() {
+        // 第二行表头：B:Z 共 25 列
+        return FIELDS.slice(1, 26).map(function (f) {
+            return '<th>' + (f.h || f.t) + '</th>';
+        }).join('');
+    }
+
+    function renderMonthTabs() {
+        var html = '<span class="lbl">按月查看：</span>' + MONTHS.map(function (m) {
+            return '<button type="button" class="btn btn-sm ' +
+                (state.month === m ? 'btn-primary' : 'btn-outline-secondary') +
+                ' pr-month-tab" data-m="' + m + '">' + m + '月</button>';
+        }).join('');
+        $('#pr-month-tabs').html(html);
+    }
+
+    // ========== 明细与统计 ==========
+    function renderBody() {
+        // 未开学的学期不显示工资表（也不自动生成数据）
+        var list = termStarted(currentTerm) ? recs(state.month) : [];
+        var kw = $.trim(state.keyword).toLowerCase();
+        var shown = list.filter(function (r) {
+            if (!kw) return true;
+            return [r.name, r.empNo, r.position, r.salaryType].join(' ').toLowerCase().indexOf(kw) >= 0;
+        });
+
+        var totalNet = 0;
+        list.forEach(function (r) { totalNet += numOr0(r.netPay); });
+        $('#pr-stats').html(
+            '<div class="fin-chips">' +
+              '<span class="fin-chip">' + state.month + ' 月人数 <b>' + list.length + '</b></span>' +
+              '<span class="fin-chip">应发工资合计 <b>¥' + (fmtCellMoney(totalNet) || '0') + '</b></span>' +
+            '</div>'
+        );
+
+        var html = '';
+        if (!shown.length) {
+            html = '<tr class="pr-empty-row"><td colspan="29">' +
+                (list.length ? '没有符合搜索条件的工资记录'
+                    : (!termStarted(currentTerm)
+                        ? currentTerm + ' 尚未开学，开学后自动生成工资表'
+                        : state.month + '月暂无工资记录，可使用「导入Excel」录入')) +
+                '</td></tr>';
+        } else {
+            shown.forEach(function (r) {
+                html += '<tr data-id="' + esc(r.id) + '">';
+                FIELDS.forEach(function (f) { html += cellHtml(f, r); });
+                html += '</tr>';
+            });
+            // 合计行：A:Q 合并显示「合计：」，R:AC 显示各项合计
+            html += '<tr class="pr-total-row"><td colspan="17" class="pr-total-label">合计：</td>';
+            FIELDS.forEach(function (f, i) {
+                if (i < 17) return;
+                if (f.money) {
+                    var s = 0;
+                    list.forEach(function (r) { s += numOr0(r[f.k]); });
+                    html += '<td class="pr-money">' + fmtCellMoney(s) + '</td>';
+                } else {
+                    html += '<td></td>';
+                }
+            });
+            html += '</tr>';
+        }
+        $('#pr-tbody').html(html);
+
+        SJ.Utils.emptyActionGuard(!list.length, ['#pr-btn-export'], ['#pr-btn-clear']);
+    }
+
+    function cellHtml(f, r) {
+        var v = r[f.k];
+        if (f.k === 'seq') return '<td>' + (v === '' || v == null ? '' : esc(String(v))) + '</td>';
+        if (f.k === 'name') return '<td class="pr-name">' + esc(v == null ? '' : String(v)) + '</td>';
+        if (f.manual) {
+            var inputTip = '点击直接输入' + f.t + '，失焦或按回车自动保存';
+            if (f.k === 'positionAllow') inputTip = '校长、副校长、主任、副主任、组长等领导或管理岗位按对应固定金额填写职位津贴';
+            if (f.k === 'duty') inputTip = '普通教师 200 元/月；已享受职位津贴的校领导及管理岗位人员不重复享受，后勤人员不享受';
+            if (f.tip) inputTip = f.tip;
+            return '<td class="pr-money pr-editable">' +
+                '<input type="text" inputmode="decimal" autocomplete="off" class="pr-inline-money" data-field="' + f.k + '"' +
+                (f.signed ? ' data-signed="1"' : '') +
+                ' value="' + esc(fmtCellMoney(v)) + '" title="' + esc(inputTip) + '">' +
+                '</td>';
+        }
+        if (f.money) {
+            if (f.k === 'performance') {
+                return '<td class="pr-money pr-perf-cell" title="点击查看绩效加钱明细">' + fmtCellMoney(v) + '</td>';
+            }
+            if (f.k === 'lateDeduct') {
+                return '<td class="pr-money pr-deduct-cell" title="点击查看扣款明细">' + fmtCellMoney(v) + '</td>';
+            }
+            return '<td class="pr-money' + (f.k === 'netPay' ? ' pr-net' : '') + '">' +
+                fmtCellMoney(v) + '</td>';
+        }
+        return '<td>' + esc(v == null ? '' : String(v)) + '</td>';
+    }
+
+    function bindEvents() {
+        $content.off('.payroll');
+
+        $content.on('click.payroll', '.pr-month-tab', function () {
+            var m = parseInt($(this).attr('data-m'), 10);
+            if (!m || m === state.month) return;
+            state.month = m;
+            $('#pr-sheet-month').text('月份：' + m + '月份');
+            renderMonthTabs();
+            syncRoster();   // 切换月份也自动载入该月教职工名册
+            renderBody();
+        });
+
+        $content.on('input.payroll', '#pr-search', function () {
+            state.keyword = $(this).val();
+            renderBody();
+        });
+
+        // 点击任意单元格或键盘进入输入格，都让当前行保持高亮
+        $content.on('click.payroll', '#pr-tbody tr[data-id]', function () {
+            $(this).addClass('pr-active-row').siblings('tr[data-id]').removeClass('pr-active-row');
+        });
+        $content.on('click.payroll', '.pr-perf-cell', function () {
+            showPerformanceDetail($(this).closest('tr[data-id]').attr('data-id'));
+        });
+        $content.on('click.payroll', '.pr-deduct-cell', function () {
+            showDeductionDetail($(this).closest('tr[data-id]').attr('data-id'));
+        });
+        $content.on('focusin.payroll', '.pr-inline-money', function () {
+            $(this).closest('tr[data-id]').addClass('pr-active-row')
+                .siblings('tr[data-id]').removeClass('pr-active-row');
+        });
+
+        // 仅基本工资、职位津贴、岗位职责津贴可直接输入；失焦或回车后保存并重算应发工资
+        $content.on('change.payroll', '.pr-inline-money', function () {
+            var $input = $(this);
+            var id = $input.closest('tr[data-id]').attr('data-id');
+            var field = $input.attr('data-field');
+            var raw = $.trim(String($input.val() == null ? '' : $input.val()));
+            var value = raw === '' ? 0 : Number(raw);
+            var allowNeg = $input.attr('data-signed') === '1';
+            if (!isFinite(value) || (!allowNeg && value < 0)) {
+                SJ.Utils.alert(allowNeg ? '请输入有效金额（可正可负，如 50 或 -30）' : '请输入大于或等于 0 的有效金额', 'warning');
+                renderBody();
+                return;
+            }
+            var arr = SJ.Dao.list(KEY) || [];
+            var rec = arr.filter(function (r) { return r.id === id; })[0];
+            if (!rec) {
+                SJ.Utils.alert('记录不存在，请刷新页面后重试', 'warning');
+                renderBody();
+                return;
+            }
+            rec[field] = round2(value);
+            rec.updatedAt = new Date().toISOString();
+            if (field === 'perfAdjust') recalcPerf(rec);
+            recalcNetPay(rec);
+            // 显式保存即固化快照（老记录首次保存时入账；此后保存按当前现算结果刷新快照）
+            applySnapshot(rec, pullAttendance(rec), scoreAdjustmentFor(rec));
+            SJ.Dao.save(KEY, arr);
+            renderBody();
+        });
+        $content.on('keydown.payroll', '.pr-inline-money', function (e) {
+            var arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+            if (arrows.indexOf(e.key) >= 0) {
+                e.preventDefault();
+                var $input = $(this);
+                var $row = $input.closest('tr[data-id]');
+                var targetId = '';
+                var targetField = $input.attr('data-field');
+
+                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    var $targetRow = (e.key === 'ArrowUp') ? $row.prev('tr[data-id]') : $row.next('tr[data-id]');
+                    if (!$targetRow.length) return;
+                    targetId = $targetRow.attr('data-id');
+                } else {
+                    var $inputs = $content.find('#pr-tbody .pr-inline-money');
+                    var step = (e.key === 'ArrowLeft') ? -1 : 1;
+                    var targetIndex = $inputs.index(this) + step;
+                    if (targetIndex < 0 || targetIndex >= $inputs.length) return;
+                    var $next = $inputs.eq(targetIndex);
+                    targetId = $next.closest('tr[data-id]').attr('data-id');
+                    targetField = $next.attr('data-field');
+                }
+
+                // 先失焦保存当前金额；若触发了表格重绘，再按记录和字段定位目标格
+                $input.blur();
+                var $target = $content.find('#pr-tbody tr[data-id="' + targetId + '"]')
+                    .find('.pr-inline-money[data-field="' + targetField + '"]');
+                if ($target.length) {
+                    $target.trigger('focus');
+                    var targetEl = $target.get(0);
+                    var caret = (e.key === 'ArrowLeft') ? targetEl.value.length : 0;
+                    if (targetEl.setSelectionRange) targetEl.setSelectionRange(caret, caret);
+                }
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                $(this).blur();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                renderBody();
+            }
+        });
+
+        $('#pr-btn-template').on('click', downloadTemplate);
+        $('#pr-btn-import').on('click', function () { $('#prImportFile').val('').click(); });
+        $('#pr-btn-export').on('click', exportExcel);
+        $('#pr-btn-clear').on('click', clearMonth);
+    }
+
+    // ===== 绩效兜底：直接从值周登记记录推导当月文明班级/文明宿舍评上周数 =====
+    // 值周登记 → 教师考勤 的同步若尚未发生（考勤页未打开/旧数据被清零），工资表仍应显示绩效
+    var DUTY_CLASSROOM_DIMS = ['环境区卫生', '两操', '纪律', '学生出勤', '校服', '校卡'];
+    var DUTY_DORM_DIMS = ['宿舍卫生', '内务整理', '就寝纪律', '安全用电'];
+    var _dutyWinCache = { key: '', map: null };
+    function dutyTermStart(termName) {
+        var m = String(termName || '').match(/(\d{4})\D+(\d{4})/);
+        var y = new Date().getFullYear();
+        if (m) y = /第一学期/.test(termName) ? parseInt(m[1], 10) : parseInt(m[2], 10);
+        if (/第二学期/.test(termName || '')) return new Date(y, 2, 1);
+        return new Date(y, 8, 1);
+    }
+    function dutyWeekMonth(week) {
+        var d = new Date(dutyTermStart(currentTerm).getTime() + (Math.max(1, parseInt(week, 10) || 1) - 1) * 7 * 86400000);
+        return d.getMonth() + 1;
+    }
+    // 本班在读人数（剔除退学、开除学籍、劝退、转学、离校），用于把「不合格人次」折算成得分
+    var _dutyClassCntCache = {};
+    // 值班班级人数统计会在同一次计算里按教师逐个调用，原来每次都把班级/德育处置/全校学生表整体解析一遍；
+    // 这里在一次 buildDutyWinIndex 计算内复用这三份解析结果（开头重置）
+    var _dutyClassesCache = null, _dutyExpelledCache = null, _dutyStudentsCache = null;
+    function dutyClassStudentCount(tid) {
+        var key = String(tid);
+        if (_dutyClassCntCache[key] !== undefined) return _dutyClassCntCache[key];
+        var clsIds = {};
+        var _clsAll = _dutyClassesCache || (_dutyClassesCache = SJ.Dao.list(SJ.KEYS.CLASSES) || []);
+        _clsAll.forEach(function (c) {
+            if (!c) return;
+            if (c.term && currentTerm && c.term !== currentTerm) return;
+            if (String(c.headTeacherId) === key) clsIds[String(c.id)] = 1;
+        });
+        var expelled = {};
+        var _moralAll = _dutyExpelledCache || (_dutyExpelledCache = SJ.Dao.list(SJ.KEYS.MORAL_RECORDS) || []);
+        _moralAll.forEach(function (r) {
+            if (r && r.studentId && r.measures && r.measures.expel) expelled[String(r.studentId)] = 1;
+        });
+        var n = 0;
+        var _stuAll = _dutyStudentsCache || (_dutyStudentsCache = SJ.Dao.list(SJ.KEYS.STUDENTS) || []);
+        _stuAll.forEach(function (s) {
+            if (!s || s.dropout) return;
+            if (s.term && currentTerm && s.term !== currentTerm) return;
+            if (expelled[String(s.id)]) return;
+            if (/开除|劝退|转学|离校|退学/.test(String(s.status || '') + ' ' + String(s.remark || ''))) return;
+            if (clsIds[String(s.classId)]) n++;
+        });
+        _dutyClassCntCache[key] = n;
+        return n;
+    }
+    // 教师 → { classroomWin, dormWin }（当月评上周数），按 学期+月份 缓存
+    function buildDutyWinIndex(month) {
+        _dutyClassCntCache = {};
+        _dutyClassesCache = null; _dutyExpelledCache = null; _dutyStudentsCache = null;
+        var cacheKey = currentTerm + '|' + month;
+        if (_dutyWinCache.key === cacheKey) return _dutyWinCache.map;
+        var map = {};
+        // 同名维度可能存在历史副本（不同 id）：把所有 id 都作为候选，取记录中实际有值的那个
+        var dimIds = {}, dimMax = {};
+        (SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_ITEMS) || []).forEach(function (it) {
+            if (!it || !it.name || it.id === undefined) return;
+            var arr = dimIds[it.name] || (dimIds[it.name] = []);
+            var idStr = String(it.id);
+            if (arr.indexOf(idStr) < 0) arr.push(idStr);
+            dimMax[it.name] = Math.max(dimMax[it.name] || 0, parseFloat(it.maxScore) || 0);
+        });
+        function pickScore(scores, name) {
+            var ids = dimIds[name] || [];
+            for (var i = 0; i < ids.length; i++) {
+                var raw = scores[ids[i]];
+                if (raw === undefined || raw === null || raw === '') continue;
+                var v = parseFloat(raw);
+                if (!isNaN(v)) return v;
+            }
+            return null;
+        }
+        // 文明班级得分：优先取值周登记存下的「文明班级」汇总分（0-100），没有则按各项折算
+        // 环境区卫生/校服/校卡 登记的是「不合格人次（次数）」：环境区每周15次检查（每1人次扣 20÷15），
+        // 校服/校卡每周15轮×在读人数（每1人次扣 10÷(15×在读人数)），不能直接当分数相减
+        var DUTY_RATIO_DIMS = { '环境区卫生': 1, '校服': 1, '校卡': 1 };
+        function dutyClassroomScore(scores, tid) {
+            var stored = pickScore(scores, '文明班级');
+            if (stored !== null) return stored;
+            var sum = 0, total = 0, any = false;
+            DUTY_CLASSROOM_DIMS.forEach(function (n) {
+                var v = pickScore(scores, n);
+                if (v === null) return;
+                any = true;
+                total += dimMax[n] || 0;
+                if (DUTY_RATIO_DIMS[n]) {
+                    var mx = dimMax[n] || 0;
+                    var base = 15;
+                    var okBase = true;
+                    if (n !== '环境区卫生') {
+                        var cnt = dutyClassStudentCount(tid);
+                        if (cnt <= 0) { sum += mx; okBase = false; }
+                        else base = 15 * cnt;
+                    }
+                    if (okBase) sum += Math.max(0, mx - mx * v / base);
+                } else sum += v;
+            });
+            return any && total ? sum / total * 100 : null;
+        }
+        var byWeek = {}, totalRecs = 0;
+        (SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || []).forEach(function (r) {
+            if (!r || !r.scores) return;
+            if (r.sectionKey && r.sectionKey !== 'moral') return;   // 兼容无 sectionKey 的历史记录
+            if (r.term && r.term !== currentTerm) return;
+            totalRecs++;
+            var wk = parseInt(r.week, 10) || 1;
+            var k = r.teacherId + '|' + wk;
+            byWeek[k] = Object.assign({}, byWeek[k] || {}, r.scores);   // 同周多轮次按项目合并
+        });
+        // 先按周排名：文明班级得分最高者评上（同分只取一位）
+        var bestByWeek = {}, hitWeeks = 0;
+        Object.keys(byWeek).forEach(function (k) {
+            if (dutyWeekMonth(parseInt(k.split('|')[1], 10)) !== month) return;
+            hitWeeks++;
+            var wk = k.split('|')[1];
+            var score = dutyClassroomScore(byWeek[k], k.split('|')[0]);
+            if (score === null) return;
+            var best = bestByWeek[wk] || (bestByWeek[wk] = { score: -1, tid: '' });
+            if (score > best.score) { best.score = score; best.tid = k.split('|')[0]; }
+        });
+        // 文明宿舍：宿舍检查 4 项当周均为满分 = 评上
+        Object.keys(byWeek).forEach(function (k) {
+            if (dutyWeekMonth(parseInt(k.split('|')[1], 10)) !== month) return;
+            var tid = k.split('|')[0], wk = k.split('|')[1], scores = byWeek[k];
+            var b = map[tid] || (map[tid] = { classroomWin: 0, dormWin: 0 });
+            if (bestByWeek[wk] && bestByWeek[wk].tid === tid) b.classroomWin++;
+            var dAny = false, dOk = true;
+            DUTY_DORM_DIMS.forEach(function (n) {
+                var v = pickScore(scores, n);
+                if (v === null) return;
+                dAny = true;
+                if (v < (dimMax[n] || 0) - 0.001) dOk = false;
+            });
+            if (dAny && dOk) b.dormWin++;
+        });
+        _dutyWinCache = { key: cacheKey, map: map, stat: { total: totalRecs, hit: hitWeeks } };
+        return map;
+    }
+    // 诊断信息：绩效为 0 时在弹窗中说明数据断在哪一步
+    function dutyWinStat() {
+        buildDutyWinIndex(state.month);
+        return _dutyWinCache.stat || { total: 0, hit: 0 };
+    }
+
+    // 从办公室教师考勤调入当月出勤记录（返回原始记录对象，无则返回 {}）
+    function normName(s) { return String(s == null ? '' : s).replace(/[\s\u3000]/g, ''); }
+    function pullAttendance(nameOrRec) {
+        if (!nameOrRec) return {};
+        var recObj = typeof nameOrRec === 'object' ? nameOrRec : null;
+        var nm = normName(recObj ? recObj.name : nameOrRec);
+        var empNo = recObj ? $.trim(String(recObj.empNo || '')) : '';
+        if (!nm && !empNo) return {};
+        var allTeachers = SJ.Dao.list(SJ.KEYS.TEACHERS) || [];
+        // 姓名忽略空格/全角空格比较，兼容 Excel 导入的姓名差异
+        var sameName = allTeachers.filter(function (t) { return nm && normName(t.name) === nm; });
+        if (!sameName.length && empNo) {
+            sameName = allTeachers.filter(function (t) { return $.trim(String(t.teacherNo || '')) === empNo; });
+        }
+        if (!sameName.length) return {};
+        var curTermTeachers = SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || [];
+        var curList = curTermTeachers.filter(function (t) {
+            return sameName.some(function (s) { return String(s.id) === String(t.id); });
+        });
+        var candidates = (curList.length ? curList : sameName).slice();
+        // 值周记录可能记在旧学期的同名 id 上：把同名教师的所有 id 都纳入匹配
+        sameName.forEach(function (t) {
+            var exists = candidates.some(function (c) { return String(c.id) === String(t.id); });
+            if (!exists) candidates.push(t);
+        });
+        var attendList = SJ.Dao.listByTerm(SJ.KEYS.TEACHER_ATTENDANCE, currentTerm) || [];
+        var winIndex = buildDutyWinIndex(state.month);
+        // 资格以当前学期身份为准（同一人其他学期的旧 id 不改变资格）
+        var person = curList[0] || candidates[0];
+        var win = { classroomWin: 0, dormWin: 0 };
+        candidates.forEach(function (c) {
+            var w = winIndex[String(c.id)];
+            if (!w) return;
+            win.classroomWin = Math.max(win.classroomWin, Number(w.classroomWin) || 0);
+            win.dormWin = Math.max(win.dormWin, Number(w.dormWin) || 0);
+        });
+        if (!isPayrollHeadTeacher(person)) win.classroomWin = 0;
+        if (!isPayrollDormHead(person)) win.dormWin = 0;
+        // 优先取当前学期当月考勤记录，其次取同名其他 id 的当月记录
+        var rec = null, recId = '';
+        for (var i = 0; i < candidates.length && !rec; i++) {
+            var tid = String(candidates[i].id);
+            rec = attendList.filter(function (r) {
+                return String(r.teacherId) === tid && parseInt(r.month, 10) === state.month;
+            })[0] || null;
+            if (rec) recId = tid;
+        }
+        if (rec) {
+            // 考勤已有值优先，缺失/被清零时用值周记录兜底
+            var merged = Object.assign({}, rec);
+            merged.classroomWin = Math.max(Number(rec.classroomWin) || 0, win.classroomWin);
+            merged.dormWin = Math.max(Number(rec.dormWin) || 0, win.dormWin);
+            if (recId) merged.teacherId = recId;
+            return merged;
+        }
+        if (win.classroomWin || win.dormWin) {
+            return Object.assign({ teacherId: String(person.id) }, win);
+        }
+        return {};
+    }
+
+    // 文明班级仅限班主任，文明宿舍仅限当前学期舍长；历史不适用数据也不参与工资
+    function findAttendanceTeacher(attend, rec) {
+        var list = SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || [];
+        var tid = String((attend && attend.teacherId) || (rec && rec.teacherId) || '');
+        var nm = normName(rec && rec.name);
+        var i;
+        for (i = 0; i < list.length; i++) {
+            if (tid && String(list[i].id) === tid) return list[i];
+        }
+        if (nm) {
+            for (i = 0; i < list.length; i++) {
+                if (normName(list[i].name) === nm) return list[i];
+            }
+        }
+        return null;
+    }
+    function isPayrollHeadTeacher(t) {
+        if (!t) return false;
+        if (((t.position || '') + ' ' + (t.jobTitle || '')).indexOf('班主任') >= 0) return true;
+        var classes = SJ.Dao.listByTerm(SJ.KEYS.CLASSES, currentTerm) || [];
+        var nm = normName(t.name);
+        return classes.some(function (c) {
+            return (c.headTeacherId && String(c.headTeacherId) === String(t.id)) ||
+                (c.headTeacher && String(c.headTeacher).replace(/\s/g, '') === nm);
+        });
+    }
+    function isPayrollDormHead(t) {
+        if (!t) return false;
+        return dormConfigs().some(function (c) {
+            var ids = c.headTeacherIds && c.headTeacherIds.length ? c.headTeacherIds : (c.headTeacherId ? [c.headTeacherId] : []);
+            return ids.some(function (id) { return String(id) === String(t.id); });
+        });
+    }
+    // 宿舍配置：优先当前学期；没有当前学期配置时回退未标学期的旧配置
+    function dormConfigs() {
+        var all = SJ.Dao.list('sj_dorm_room_cfg_v1') || [];
+        var cur = all.filter(function (c) { return c && c.term === currentTerm; });
+        if (cur.length) return cur;
+        return all.filter(function (c) { return c && !c.term; });
+    }
+    function shareDormWinWithCoHeads(a, t) {
+        if (!t) return;
+        var groupIds = [];
+        dormConfigs().forEach(function (c) {
+            var ids = c.headTeacherIds && c.headTeacherIds.length ? c.headTeacherIds : (c.headTeacherId ? [c.headTeacherId] : []);
+            if (ids.some(function (id) { return String(id) === String(t.id); })) {
+                ids.forEach(function (id) { if (groupIds.indexOf(String(id)) < 0) groupIds.push(String(id)); });
+            }
+        });
+        if (groupIds.length < 2) return;
+        var maxWin = Number(a.dormWin) || 0;
+        (SJ.Dao.listByTerm(SJ.KEYS.TEACHER_ATTENDANCE, currentTerm) || []).forEach(function (r) {
+            if (parseInt(r.month, 10) === state.month && groupIds.indexOf(String(r.teacherId)) >= 0) {
+                maxWin = Math.max(maxWin, Number(r.dormWin) || 0);
+            }
+        });
+        a.dormWin = maxWin;
+    }
+    function applyAttendanceEligibility(attend, rec) {
+        var a = Object.assign({}, attend || {});
+        var t = findAttendanceTeacher(a, rec);
+        // 班主任/舍长资格已在值周同步及考勤录入时过滤，工资表直接采用考勤结果，避免重复清零。
+        if (isPayrollDormHead(t)) shareDormWinWithCoHeads(a, t);
+        return a;
+    }
+
+    // 根据工资制度计算考勤自动金额：扣钱→考勤管项扣除；考勤类奖励→「考勤」列；绩效类奖励→「绩效」列
+    function calcAttendanceAmounts(attend, rec) {
+        attend = applyAttendanceEligibility(attend, rec);
+        var deduct = 0, attendPay = 0, perfPay = 0;
+        ATTEND_DEDUCT_RULES.forEach(function (r) {
+            var n = Number(attend[r.src]) || 0;
+            if (n) deduct += n * r.rate;
+        });
+        ATTEND_REWARD_RULES.forEach(function (r) {
+            var n = Number(attend[r.src]) || 0;
+            if (n) attendPay += n * r.rate;
+        });
+        PERF_REWARD_RULES.forEach(function (r) {
+            var n = Number(attend[r.src]) || 0;
+            if (n) perfPay += n * r.rate;
+        });
+        // 全月全勤奖 100 元：必须有当月考勤记录、实际出勤达到应出勤，且当月没有任何考勤扣款。
+        // 仅有值周奖励兜底数据而没有考勤记录时，不默认视为全勤。
+        var hasAttendance = Object.keys(attend).some(function (k) {
+            return ['teacherId', 'classroomWin', 'dormWin'].indexOf(k) < 0;
+        });
+        var pDays = Number(attend.personalDays) || 0;
+        var sDays = Number(attend.sickDays) || 0;
+        var aTimes = Number(attend.absentTimes) || 0;
+        var due = Number(rec && rec.dueDays) || calcDueDays(state.month);
+        var actual = due - pDays - sDays - aTimes;
+        var full = hasAttendance && !deduct && actual >= due ? 1 : 0;
+        if (full) attendPay += 100;
+        return { deduct: deduct, attendPay: attendPay, perfPay: perfPay, fullAttend: full };
+    }
+
+    var scorePayrollCache = { key: '', result: null };
+    function monthScorePayroll() {
+        var fullMonth = yearOfMonth(state.month) + '-' + pad2(state.month);
+        var cacheKey = currentTerm + '|' + fullMonth;
+        if (scorePayrollCache.key !== cacheKey) {
+            scorePayrollCache = {
+                key: cacheKey,
+                result: SJ.ScorePayPolicy.calculate({ term: currentTerm, month: fullMonth })
+            };
+        }
+        return scorePayrollCache.result;
+    }
+    function scoreAdjustmentFor(rec) {
+        var empty = { reward: 0, penalty: 0, net: 0, details: [], examNames: [] };
+        if (!rec || !SJ.ScorePayPolicy) return empty;
+        var result = monthScorePayroll();
+        var teacherId = String(rec.teacherId || '');
+        var empNo = normName(rec.empNo);
+        var name = normName(rec.name);
+        var found = (teacherId && result.byTeacher[teacherId]) || (empNo && result.byNo[empNo]) || (name && result.byName[name]);
+        if (!found && name) {
+            found = result.summaryRows.filter(function (s) { return normName(s.teacherName) === name; })[0];
+        }
+        return found || empty;
+    }
+
+    // ========== 明细快照（规格 §3：入账时固化，规则不动，只存算出来的结果） ==========
+    function loginUserName() {
+        try { var u = SJ.Auth.currentUser(); return (u && u.username) || ''; } catch (e) { return ''; }
+    }
+    function todayYmd() {
+        var d = new Date();
+        return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    }
+    // 快照是否已固化：两个明细数组任一非空即视为已固化；缺字段/空数组按老记录兜底
+    function snapshotReady(rec) {
+        return !!rec && Array.isArray(rec.perfDetails) && Array.isArray(rec.deductDetails) &&
+            (rec.perfDetails.length > 0 || rec.deductDetails.length > 0);
+    }
+    function normDetailArray(v) { return Array.isArray(v) ? v : []; }
+
+    // 由现算结果构建明细快照（绩效奖励/绩效扣减 → perfDetails；考勤扣款 → deductDetails）
+    function buildPayrollSnapshot(rec, attend, score) {
+        var perf = [], deduct = [];
+        attend = applyAttendanceEligibility(attend || {}, rec);
+        score = score || { reward: 0, penalty: 0, net: 0, details: [] };
+        var sourceId = String((attend && attend.teacherId) || rec.teacherId || '');
+
+        // 绩效奖励：流动红旗等（PERF_REWARD_RULES，现计入「绩效」列）
+        PERF_REWARD_RULES.forEach(function (rule) {
+            var n = Number(attend[rule.src]) || 0;
+            if (!n) return;
+            perf.push({
+                category: '绩效奖励', name: rule.label, qty: n, rate: rule.rate,
+                amount: round2(n * rule.rate), refId: sourceId, reason: ''
+            });
+        });
+        // 成绩奖励 / 罚款（score.details）
+        (score.details || []).forEach(function (d) {
+            var rw = d.reward || {};
+            var isReward = rw.type === 'reward';
+            var reasonParts = [];
+            if (rw.band) reasonParts.push(rw.band);
+            if (rw.mixed && rw.weightLabel) reasonParts.push(rw.weightLabel);
+            if (rw.baseAmount != null && rw.baseAmount !== '') reasonParts.push('原 ' + rw.baseAmount + ' 元');
+            perf.push({
+                category: isReward ? '绩效奖励' : '绩效扣减',
+                name: (isReward ? '成绩奖励｜' : '成绩罚款｜') + d.examName + ' · ' + d.groupName,
+                qty: Number(d.courseCount) || 1,
+                rate: round2(Number(rw.amount) || 0),
+                amount: isReward ? round2(Number(rw.amount) || 0) : -round2(Number(rw.amount) || 0),
+                refId: String(d.teacherId || rec.teacherId || '') + '|' + String(d.examName || '') +
+                    (d.examDate ? '|' + d.examDate : ''),
+                reason: reasonParts.join('；')
+            });
+        });
+        // 手工绩效调整（可正可负）：原因必填留痕；未单独填原因时标注为表格手工录入
+        var adj = round2(numOr0(rec.perfAdjust));
+        if (adj) {
+            perf.push({
+                category: adj > 0 ? '绩效奖励' : '绩效扣减',
+                name: '绩效调整（手工）', qty: 1, rate: adj, amount: adj,
+                refId: String(rec.id || ''),
+                reason: $.trim(String(rec.perfAdjustReason || '')) || '表格内手工录入绩效调整'
+            });
+        }
+        // 考勤扣款（ATTEND_DEDUCT_RULES，现计入「考勤管项扣除」列）
+        ATTEND_DEDUCT_RULES.forEach(function (rule) {
+            var n = Number(attend[rule.src]) || 0;
+            if (!n) return;
+            deduct.push({
+                category: '考勤扣款', name: rule.label, qty: n, rate: rule.rate,
+                amount: round2(n * rule.rate), refId: sourceId, reason: ''
+            });
+        });
+        return { perfDetails: perf, deductDetails: deduct };
+    }
+
+    // 固化快照：显式保存 / 新生成时调用；老记录明细为空时不回填
+    // 已固化记录若再次保存时现算源缺失（如教师已离职），不清空旧快照，避免证据丢失
+    function applySnapshot(rec, attend, score) {
+        var snap = buildPayrollSnapshot(rec, attend, score);
+        var hadSnap = snapshotReady(rec);
+        var hasNew = snap.perfDetails.length > 0 || snap.deductDetails.length > 0;
+        if (hasNew || !hadSnap) {
+            rec.perfDetails = snap.perfDetails;
+            rec.deductDetails = snap.deductDetails;
+        }
+        if (!rec.preparedBy) rec.preparedBy = loginUserName();
+        if (!rec.signDate) rec.signDate = todayYmd();
+        return rec;
+    }
+
+    // 绩效为 0 时给出链路诊断，便于定位是“没有值周记录 / 月份不匹配 / 资格不符 / 考勤被清零”
+    function perfDiagnosticHtml(rec) {
+        var nm = normName(rec && rec.name);
+        var empNo = $.trim(String((rec && rec.empNo) || ''));
+        var ids = [];
+        var allTeachers = SJ.Dao.list(SJ.KEYS.TEACHERS) || [];
+        allTeachers.forEach(function (t) {
+            if (nm && normName(t.name) === nm && ids.indexOf(String(t.id)) < 0) ids.push(String(t.id));
+        });
+        if (!ids.length && empNo) {
+            allTeachers.forEach(function (t) {
+                if ($.trim(String(t.teacherNo || '')) === empNo && ids.indexOf(String(t.id)) < 0) ids.push(String(t.id));
+            });
+        }
+        var stat = dutyWinStat();
+        var idx = buildDutyWinIndex(state.month);
+        var win = { classroomWin: 0, dormWin: 0 };
+        ids.forEach(function (id) {
+            var w = idx[id]; if (!w) return;
+            win.classroomWin = Math.max(win.classroomWin, Number(w.classroomWin) || 0);
+            win.dormWin = Math.max(win.dormWin, Number(w.dormWin) || 0);
+        });
+        var attendRecs = (SJ.Dao.listByTerm(SJ.KEYS.TEACHER_ATTENDANCE, currentTerm) || []).filter(function (r) {
+            return ids.indexOf(String(r.teacherId)) >= 0 && parseInt(r.month, 10) === state.month;
+        });
+        var attText = attendRecs.length ? attendRecs.map(function (r) {
+            return '班级' + (Number(r.classroomWin) || 0) + '次/宿舍' + (Number(r.dormWin) || 0) + '次';
+        }).join('；') : '无当月考勤记录';
+        var person = (SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || []).filter(function (t) {
+            return ids.indexOf(String(t.id)) >= 0;
+        })[0] || null;
+        return '<div class="text-muted" style="font-size:12px;line-height:1.9;text-align:left;background:var(--ds-bg-elev-2);border:1px dashed var(--ds-line-2);border-radius:var(--ds-r-1);padding:8px 10px;margin-top:10px;">' +
+            '诊断：学期「' + esc(currentTerm || '未设置') + '」· ' + state.month + ' 月<br>' +
+            '值周记录共 ' + stat.total + ' 条，本月命中 ' + stat.hit + ' 个「教师-周」<br>' +
+            '该教师匹配 ' + ids.length + ' 个档案，值周派生：文明班级 ' + win.classroomWin + ' 周 / 文明宿舍 ' + win.dormWin + ' 周<br>' +
+            '当月考勤：' + esc(attText) + '<br>' +
+            '资格：班主任=' + (isPayrollHeadTeacher(person) ? '是' : '否') + '，舍长=' + (isPayrollDormHead(person) ? '是' : '否') +
+            '</div>';
+    }
+
+    // 快照明细 → 弹窗计算方式列文案
+    function detailFormula(d) {
+        var parts = [];
+        if (d.qty != null && d.qty !== '') parts.push(d.qty + ' × ' + d.rate + ' 元');
+        else if (d.rate != null && d.rate !== '') parts.push('标准 ' + d.rate + ' 元');
+        if (d.reason) parts.push(d.reason);
+        return parts.join('；');
+    }
+
+    function showPerformanceDetail(id) {
+        var rec = (SJ.Dao.list(KEY) || []).filter(function (r) { return r.id === id; })[0];
+        if (!rec) return;
+        var snap = snapshotReady(rec);
+        var items = [];
+        var score = { reward: 0, penalty: 0, net: 0, details: [] };
+        var adjPerf = round2(numOr0(rec.perfAdjust));
+        var hasDiscipline = false;
+        if (snap) {
+            // 已固化：直接读入账快照，不再回查考勤/成绩（离职教师历史工资条也可打开）
+            normDetailArray(rec.perfDetails).forEach(function (d) {
+                items.push({ label: d.name, formula: detailFormula(d), amount: round2(numOr0(d.amount)), discipline: false });
+            });
+        } else {
+            // 老记录（未固化）：按原逻辑页面现算展示
+            var attend = applyAttendanceEligibility(pullAttendance(rec), rec);
+            var classTimes = Number(attend.classroomWin) || 0;
+            var dormTimes = Number(attend.dormWin) || 0;
+            score = scoreAdjustmentFor(rec);
+            if (classTimes) items.push({ label: '班级流动红旗', formula: classTimes + ' 次 × 60 元', amount: round2(classTimes * 60) });
+            if (dormTimes) items.push({ label: '宿舍流动红旗', formula: dormTimes + ' 次 × 20 元', amount: round2(dormTimes * 20) });
+            score.details.forEach(function (d) {
+                var isReward = d.reward.type === 'reward';
+                items.push({
+                    label: (isReward ? '成绩奖励｜' : '成绩罚款｜') + d.examName + ' · ' + d.groupName,
+                    formula: '综合平均 ' + Number(d.avgScore).toFixed(2) + ' 分；' + d.reward.band + (d.reward.mixed ? '；' + d.reward.weightLabel + '（原 ' + d.reward.baseAmount + ' 元）' : ''),
+                    amount: isReward ? d.reward.amount : -d.reward.amount,
+                    discipline: d.reward.discipline
+                });
+            });
+            if (adjPerf) {
+                items.push({
+                    label: '绩效调整（手工）',
+                    formula: (adjPerf > 0 ? '手工加 ' : '手工减 ') + Math.abs(adjPerf) + ' 元',
+                    amount: adjPerf
+                });
+            }
+            hasDiscipline = items.some(function (item) { return item.discipline; });
+        }
+        var total = round2(items.reduce(function (sum, item) { return sum + item.amount; }, 0));
+        var rewardSum = round2(items.reduce(function (s, it) { return it.amount >= 0 ? s + it.amount : s; }, 0));
+        var penaltySum = round2(items.reduce(function (s, it) { return it.amount < 0 ? s - it.amount : s; }, 0));
+        var TD_WRAP = 'white-space:nowrap;overflow:visible;text-overflow:clip;max-width:none;';
+        var rows = items.map(function (item) {
+            var cls = item.amount >= 0 ? 'num-positive' : 'num-negative';
+            return '<tr><td style="' + TD_WRAP + '">' + esc(item.label) + '</td><td style="' + TD_WRAP + '">' + esc(item.formula) + '</td>' +
+                '<td class="num-money ' + cls + '" style="white-space:nowrap;">' + (item.amount >= 0 ? '+' : '') + item.amount + ' 元</td></tr>';
+        }).join('');
+        if (!rows) rows = '<tr><td colspan="3" class="empty-tip">本月无绩效奖扣</td></tr>';
+        var badge = snap
+            ? '<span style="font-size:12px;color:var(--ds-ok);font-weight:700;margin-left:8px;">已固化（入账快照）</span>'
+            : '<span style="font-size:12px;color:var(--ds-warn);font-weight:700;margin-left:8px;">未固化（本次为页面现算，重新保存后入账固化）</span>';
+        var html = '<div style="text-align:left;white-space:normal;width:100%;max-width:100%;min-width:0;box-sizing:border-box;">' +
+            '<div style="margin-bottom:10px;"><b>' + esc(rec.name || '') + '</b> · ' + state.month + '月绩效奖扣明细' + badge + '</div>' +
+            '<table class="data-table" style="margin-bottom:10px;font-size:13px;width:100%;">' +
+            '<thead><tr><th style="white-space:nowrap;">分类 / 项目</th><th style="white-space:nowrap;">计算方式</th><th class="num-money" style="white-space:nowrap;">金额</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+            '<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 16px;font-size:13px;margin-bottom:6px;"><span class="num-positive">成绩奖励合计：+' + rewardSum + ' 元</span><span class="num-negative">成绩罚款合计：-' + penaltySum + ' 元</span></div>' +
+            '<div class="' + (total >= 0 ? 'num-positive' : 'num-negative') + '" style="text-align:right;font-size:16px;font-weight:700;word-break:break-word;">绩效净额：' + (total >= 0 ? '+' : '') + total + ' 元</div>' +
+            '<div class="text-muted" style="text-align:right;font-size:12px;margin-top:4px;">自动核算 ' + round2(numOr0(rec.perfAuto)) + ' 元 ＋ 手工调整 ' + adjPerf + ' 元；手工调整可直接在「绩效调整」列输入，正数加、负数减</div>' +
+            (hasDiscipline ? '<div class="num-negative" style="margin-top:8px;">有班级平均分低于 30 分：结合平时工作态度，给予留职查看处分；连续三次低于 30 分，不论何种原因，学校予以辞退。</div>' : '') +
+            ((!snap && !items.length) ? perfDiagnosticHtml(rec) : '') +
+            '<div class="text-muted" style="margin-top:10px;font-size:12px;">成绩奖扣依据校内现行工资制度核算，并与流动红旗等绩效合并列示；考勤扣款仍单独计入“考勤管项扣除”，不重复计算。</div></div>';
+        SJ.Utils.alert(html, 'info', null, { wide: true });
+    }
+
+    function showDeductionDetail(id) {
+        var rec = (SJ.Dao.list(KEY) || []).filter(function (r) { return r.id === id; })[0];
+        if (!rec) return;
+        var snap = snapshotReady(rec);
+        var items = [];
+        if (snap) {
+            // 已固化：直接读入账快照
+            normDetailArray(rec.deductDetails).forEach(function (d) {
+                items.push({ label: d.name, formula: detailFormula(d), amount: round2(numOr0(d.amount)) });
+            });
+        } else {
+            // 老记录（未固化）：按原逻辑页面现算展示
+            var attend = applyAttendanceEligibility(pullAttendance(rec), rec);
+            ATTEND_DEDUCT_RULES.forEach(function (r) {
+                var n = Number(attend[r.src]) || 0;
+                if (n) items.push({ label: r.label, formula: n + ' × ' + r.rate + ' 元', amount: round2(n * r.rate) });
+            });
+        }
+        var total = round2(items.reduce(function (sum, item) { return sum + item.amount; }, 0));
+        var TD_WRAP2 = 'white-space:nowrap;overflow:visible;text-overflow:clip;max-width:none;';
+        var rows = items.map(function (item) {
+            return '<tr><td style="' + TD_WRAP2 + '">' + esc(item.label) + '</td><td style="' + TD_WRAP2 + '">' + esc(item.formula) + '</td>' +
+                '<td class="num-money" style="white-space:nowrap;">' + item.amount + ' 元</td></tr>';
+        }).join('');
+        if (!rows) rows = '<tr><td colspan="3" class="empty-tip">本月无扣款</td></tr>';
+        var badge2 = snap
+            ? '<span style="font-size:12px;color:var(--ds-ok);font-weight:700;margin-left:8px;">已固化（入账快照）</span>'
+            : '<span style="font-size:12px;color:var(--ds-warn);font-weight:700;margin-left:8px;">未固化（本次为页面现算，重新保存后入账固化）</span>';
+        var html = '<div style="text-align:left;white-space:normal;width:100%;max-width:100%;min-width:0;box-sizing:border-box;">' +
+            '<div style="margin-bottom:10px;"><b>' + esc(rec.name || '') + '</b> · ' + state.month + '月考勤管项扣除明细' + badge2 + '</div>' +
+            '<table class="data-table" style="margin-bottom:10px;font-size:13px;width:100%;">' +
+            '<thead><tr><th style="white-space:nowrap;">扣款项目</th><th style="white-space:nowrap;">计算方式</th><th class="num-money" style="white-space:nowrap;">扣款金额</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+            '<div class="num-negative" style="text-align:right;font-size:16px;font-weight:700;">扣除合计：' + total + ' 元</div>' +
+            '<div class="text-muted" style="margin-top:10px;font-size:12px;">仅列出本月实际发生扣款的项目，各项金额合计后计入“考勤管项扣除”列。</div></div>';
+        SJ.Utils.alert(html, 'info', null, { wide: true });
+    }
+
+    // 班主任津贴：每生 3 元 × 所带班级学生数（按姓名匹配班主任）
+    function calcHeadAllow(teacherName) {
+        var name = $.trim(String(teacherName || ''));
+        if (!name) return 0;
+        // 同名教师可能存在于多个学期：收集当前学期 + 兜底全部名册里该姓名的所有 id
+        var ids = (SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || []).filter(function (t) {
+            return $.trim(t.name || '') === name;
+        }).map(function (t) { return String(t.id); });
+        if (!ids.length) {
+            (SJ.Dao.list(SJ.KEYS.TEACHERS) || []).forEach(function (t) {
+                if ($.trim(t.name || '') === name && ids.indexOf(String(t.id)) < 0) ids.push(String(t.id));
+            });
+        }
+        var classes = (SJ.Dao.listByTerm(SJ.KEYS.CLASSES, currentTerm) || []);
+        var myClassIds = {};
+        classes.forEach(function (c) {
+            var byId = c.headTeacherId && ids.indexOf(String(c.headTeacherId)) >= 0;
+            var byName = $.trim(c.headTeacher || '') === name;
+            if (byId || byName) myClassIds[c.id] = true;
+        });
+        if (!Object.keys(myClassIds).length) return 0;
+        var students = (SJ.Dao.listByTerm(SJ.KEYS.STUDENTS, currentTerm) || []);
+        var count = students.filter(function (s) {
+            return myClassIds[s.classId] && !s.resign && !s.left;
+        }).length;
+        return round2(count * 3);
+    }
+
+    // ========== 清除本月 ==========
+    function clearMonth() {
+        if (!currentTerm) return;
+        var list = recs(state.month);
+        if (!list.length) return;
+        SJ.Utils.confirm('确定清除「' + SJ.Utils.termLabel(currentTerm) + ' ' + state.month + '月」的工资记录吗？共 ' +
+            list.length + ' 条，清除后不可恢复。', function () {
+            var rest = (SJ.Dao.list(KEY) || []).filter(function (r) {
+                return !(r.term === currentTerm && parseInt(r.month, 10) === state.month);
+            });
+            SJ.Dao.save(KEY, rest);
+            renderBody();
+        });
+    }
+
+    // ========== Excel 构建（模板 / 导出共用） ==========
+    function buildSheet(list, opts) {
+        opts = opts || {};
+        var EXTRA_COLS = [
+            { k: 'preparedBy', t: '制表人', w: 12 },
+            { k: 'approvedBy', t: '审批人', w: 12 },
+            { k: 'signDate', t: '签字日期', w: 13 }
+        ];
+        var COLS = FIELDS.length + EXTRA_COLS.length;
+        var aoa = [];
+
+        // 第 1 行：标题（A:AD 合并）—— 与全站导出统一：学年 + 校名 + 学期 + 文种
+        aoa.push([ExcelExport.buildExportTitle(currentTerm, '在职人员工资表')]);
+        // 第 2 行：公司 + 部门 + 月份（A:AD 合并）
+        aoa.push(['缅甸佤邦榮玲康实业开发有限公司　　部门：' + schoolName + '　　月份：' + state.month + '月份']);
+        // 第 3 行：分组表头
+        var g = new Array(COLS).fill('');
+        g[0] = '序\n号';
+        g[1] = '员工资料';
+        g[6] = '出勤数据（单位：天）';
+        g[17] = '出勤工资';
+        g[18] = '津贴';
+        g[25] = '课时工资';
+        g[27] = '考勤管项\n扣除';
+        g[28] = '应发\n工资';
+        g[29] = '员工本人\n签字';
+        EXTRA_COLS.forEach(function (ec, i) { g[FIELDS.length + i] = ec.t; });
+        aoa.push(g);
+        // 第 4 行：子表头
+        var sub = new Array(COLS).fill('');
+        FIELDS.forEach(function (f, i) { if (i >= 1 && i <= 26) sub[i] = f.x || f.t; });
+        aoa.push(sub);
+
+        // 数据行
+        (list || []).forEach(function (r, idx) {
+            var row = FIELDS.map(function (f) {
+                if (f.k === 'seq') {
+                    var sv = r.seq;
+                    return (sv === '' || sv == null) ? (idx + 1) : sv;
+                }
+                var v = r[f.k];
+                return (v == null) ? '' : v;
+            });
+            EXTRA_COLS.forEach(function (ec) { row.push(r[ec.k] == null ? '' : r[ec.k]); });
+            aoa.push(row);
+        });
+
+        // 合计行：A:Q 合并显示「合计：」，R:AC 显示各项合计
+        var sumRow = aoa.length;
+        var sum = FIELDS.map(function (f, i) {
+            if (i === 0) return '合计：';
+            if (i < 17) return '';
+            if (f.money) {
+                if (opts.blankSum) return '';
+                var s = 0;
+                (list || []).forEach(function (r) { s += numOr0(r[f.k]); });
+                return round2(s);
+            }
+            return '';
+        });
+        EXTRA_COLS.forEach(function () { sum.push(''); });
+        aoa.push(sum);
+
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        var merges = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: COLS - 1 } },
+            { s: { r: 2, c: 1 }, e: { r: 2, c: 5 } },
+            { s: { r: 2, c: 6 }, e: { r: 2, c: 16 } },
+            { s: { r: 2, c: 18 }, e: { r: 2, c: 24 } },
+            { s: { r: 2, c: 25 }, e: { r: 2, c: 26 } }
+        ];
+        [0, 27, 28, 29].forEach(function (c) {
+            merges.push({ s: { r: 2, c: c }, e: { r: 3, c: c } });
+        });
+        EXTRA_COLS.forEach(function (ec, i) {
+            merges.push({ s: { r: 2, c: FIELDS.length + i }, e: { r: 3, c: FIELDS.length + i } });
+        });
+        // 合计行：A:Q 合并（与源表一致）
+        merges.push({ s: { r: sumRow, c: 0 }, e: { r: sumRow, c: 16 } });
+        ws['!merges'] = merges;
+
+        ws['!cols'] = FIELDS.map(function (f) { return { wch: f.w }; })
+            .concat(EXTRA_COLS.map(function (ec) { return { wch: ec.w }; }));
+
+        styleSheet(ws, aoa.length, sumRow, COLS);
+
+        // 行高与源表一致
+        ws['!rows'] = [];
+        ws['!rows'][0] = { hpt: 45 };
+        ws['!rows'][1] = { hpt: 30 };
+        ws['!rows'][2] = { hpt: 30 };
+        ws['!rows'][3] = { hpt: 52.2 };
+        for (var r2 = 4; r2 < sumRow; r2++) ws['!rows'][r2] = { hpt: 30 };
+        ws['!rows'][sumRow] = { hpt: 30 };
+        return ws;
+    }
+
+    function styleSheet(ws, rowsN, sumRow, colCount) {
+        var thin = {
+            top:    { style: 'thin', color: { rgb: '00000000' } },
+            bottom: { style: 'thin', color: { rgb: '00000000' } },
+            left:   { style: 'thin', color: { rgb: '00000000' } },
+            right:  { style: 'thin', color: { rgb: '00000000' } }
+        };
+        var center = { horizontal: 'center', vertical: 'center', wrapText: true };
+        var left = { horizontal: 'left', vertical: 'center', wrapText: true };
+        var right = { horizontal: 'right', vertical: 'center', wrapText: true };
+        // 与源表字体一致：标题 36 号加粗深红、部门行 20 号加粗、表头 14 号加粗、数据 14 号
+        var stTitle = { font: { bold: true, name: '等线', sz: 36, color: { rgb: '00AB3946' } }, alignment: center };
+        var stDept = { font: { bold: true, name: '等线', sz: 20 }, alignment: left };
+        var stHead = { font: { bold: true, name: '等线', sz: 14 }, alignment: center, border: thin };
+        var stData = { font: { name: '等线', sz: 14 }, alignment: center, border: thin };
+        var stSum = { font: { bold: true, name: '等线', sz: 14 }, alignment: center, border: thin };
+
+        var colN = colCount || FIELDS.length;
+        for (var r = 0; r < rowsN; r++) {
+            for (var c = 0; c < colN; c++) {
+                var addr = XLSX.utils.encode_cell({ r: r, c: c });
+                if (!ws[addr]) ws[addr] = { t: 's', v: '' };
+                if (r === 0) {
+                    ws[addr].s = stTitle;
+                } else if (r === 1) {
+                    ws[addr].s = stDept;
+                } else if (r === 2 || r === 3) {
+                    ws[addr].s = stHead;
+                } else if (r === sumRow) {
+                    ws[addr].s = stSum;
+                } else {
+                    ws[addr].s = stData;
+                }
+            }
+        }
+        // 合计行标签左对齐（合并 A:Q）
+        var sumAddr = XLSX.utils.encode_cell({ r: sumRow, c: 0 });
+        if (ws[sumAddr]) {
+            ws[sumAddr].s = { font: { bold: true, name: '等线', sz: 14 }, alignment: left, border: thin };
+        }
+    }
+
+    // ========== 明细附表（绩效明细 + 扣款明细两段，随工资表导出） ==========
+    function buildDetailSheet(list) {
+        var heads = ['序号', '工号', '姓名', '明细类别', '项目名称', '数量', '单价/标准(元)', '金额(元)', '依据/原因', '来源id'];
+        var aoa = [];
+        aoa.push([ExcelExport.buildExportTitle(currentTerm, '工资明细附表')]);
+        aoa.push(['月份：' + state.month + '月份　　绩效明细 / 扣款明细（入账快照；未固化记录标注现算）']);
+        aoa.push(heads);
+        var seq = 0;
+        (list || []).forEach(function (r) {
+            var perf = normDetailArray(r.perfDetails);
+            var deduct = normDetailArray(r.deductDetails);
+            if (!perf.length && !deduct.length) {
+                seq++;
+                aoa.push([seq, r.empNo || '', r.name || '', '未固化', '旧工资条明细未入账（页面现算，重新保存后固化）', '', '', '', '', '']);
+                return;
+            }
+            perf.forEach(function (d) {
+                seq++;
+                aoa.push([seq, r.empNo || '', r.name || '', d.category || '绩效奖励', d.name || '',
+                    d.qty == null ? '' : d.qty, d.rate == null ? '' : d.rate, round2(numOr0(d.amount)),
+                    d.reason || '', d.refId || '']);
+            });
+            deduct.forEach(function (d) {
+                seq++;
+                aoa.push([seq, r.empNo || '', r.name || '', d.category || '考勤扣款', d.name || '',
+                    d.qty == null ? '' : d.qty, d.rate == null ? '' : d.rate, round2(numOr0(d.amount)),
+                    d.reason || '', d.refId || '']);
+            });
+        });
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 26 }, { wch: 6 },
+            { wch: 12 }, { wch: 10 }, { wch: 24 }, { wch: 18 }];
+        return ws;
+    }
+
+    function blankRows() {
+        var arr = [];
+        for (var i = 1; i <= 27; i++) {
+            arr.push({ seq: i, salaryType: '月薪' });
+        }
+        return arr;
+    }
+
+    // ========== 下载模板 ==========
+    function downloadTemplate() {
+        if (!currentTerm) { SJ.Utils.alert('请先选择学年学期', 'warning'); return; }
+        try {
+            var wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, buildSheet(blankRows(), { blankSum: true }), 'Sheet1');
+            var fileName = ExcelExport.makeFileName(currentTerm, state.month + '月工资表', '模板');
+            ExcelExport.saveWorkbook(wb, fileName);
+            SJ.Utils.alert('模板已下载', 'success');
+        } catch (e) {
+            SJ.Utils.alert('下载模板失败：' + (e && e.message ? e.message : e));
+        }
+    }
+
+    // ========== 教职工名册 → 工资表 自动映射（静默 / 手动通用） ==========
+    // 返回 {added, updated, skipped}；没有教职工时返回 null
+    function syncRoster() {
+        if (!currentTerm) return null;
+        // 尚未开学且该学期还没有任何工资记录：不自动生成，开学后再载入名册
+        var hasAnyRec = (SJ.Dao.list(KEY) || []).some(function (r) { return r.term === currentTerm; });
+        if (!hasAnyRec && !termStarted(currentTerm)) return null;
+        // 优先取当前学期教职工；若当前学期没人，回退取全部在职教职工
+        var teachers = SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || [];
+        if (!teachers.length) {
+            teachers = (SJ.Dao.list(SJ.KEYS.TEACHERS) || []).filter(function (t) { return !t.resign; });
+        } else {
+            teachers = teachers.filter(function (t) { return !t.resign; });
+        }
+        teachers = teachers.filter(function (t) { return $.trim(t.name || ''); });
+        if (!teachers.length) return null;
+
+        // 仅从名册映射基础资料：工号 / 姓名 / 职位 / 入职日期，薪资类型默认「月薪」
+        // 已有工资记录的：只更新基础资料，绝不覆盖已录入的工资/出勤数据
+        var now = new Date().toISOString();
+        var arr = SJ.Dao.list(KEY) || [];
+        var existMap = {};
+        arr.forEach(function (r) {
+            if (r.term === currentTerm && parseInt(r.month, 10) === state.month) {
+                existMap[keyOf(r)] = r;
+            }
+        });
+
+        var added = 0, updated = 0, skipped = 0;
+        teachers.forEach(function (t) {
+            var empNo = $.trim(t.teacherNo || '');
+            var name = $.trim(t.name || '');
+            if (!name) { skipped++; return; }
+            var k = keyOf({ empNo: empNo, name: name });
+            var old = existMap[k];
+            if (old) {
+                if (!old.salaryType) old.salaryType = '月薪';
+                old.empNo = empNo || old.empNo;
+                old.name = name;
+                old.position = $.trim(t.position || '') || old.position;
+                old.hireDate = $.trim(t.hireDate || '') || old.hireDate;
+                // 三项手动金额只保留用户在表格中输入的值，名册同步绝不覆盖
+                old.baseSalary = numOr0(old.baseSalary);
+                old.positionAllow = numOr0(old.positionAllow);
+                old.duty = numOr0(old.duty);
+                // 班主任津贴按所带班级学生数自动计算
+                old.headAllow = calcHeadAllow(name);
+                // 出勤数据：从办公室教师考勤调入（有考勤记录则更新）
+                var attOld = pullAttendance({ name: name, empNo: empNo });
+                var hasOld = Object.keys(attOld).length > 0;
+                if (hasOld) {
+                    ATTEND_FIELDS.forEach(function (f) {
+                        if (f.src && attOld[f.src] != null) old[f.k] = Number(attOld[f.src]) || 0;
+                    });
+                }
+                // 扣钱→考勤管项扣除；考勤奖励（含全勤）→考勤列；绩效奖励→绩效列
+                var amtOld = calcAttendanceAmounts(attOld, old);
+                old.lateDeduct = amtOld.deduct;
+                old.attDeduct = amtOld.deduct;
+                old.fullAttend = amtOld.fullAttend;
+                // 绩效 = 流动红旗等考勤绩效 + 当月期中/期末成绩奖励 - 成绩罚款
+                var scoreOld = scoreAdjustmentFor(old);
+                old.perfAuto = round2(amtOld.perfPay + scoreOld.net);
+                recalcPerf(old);
+                old.scoreReward = scoreOld.reward;
+                old.scorePenalty = scoreOld.penalty;
+                old.attendance = amtOld.attendPay;
+                old.attReward = amtOld.perfPay;
+                old.attAttendPay = amtOld.attendPay;
+                ensureDueDays(old);
+                recalcActualDays(old);
+                recalcNetPay(old);
+                // 老记录明细快照不回填：已有快照原样保留，缺明细的保持「未固化」，待显式保存再固化
+                old.updatedAt = now;
+                updated++;
+            } else {
+                var due = calcDueDays(state.month);
+                var newRec = {
+                    term: currentTerm,
+                    month: state.month,
+                    seq: 0,
+                    salaryType: '月薪',
+                    empNo: empNo,
+                    name: name,
+                    position: $.trim(t.position || ''),
+                    hireDate: $.trim(t.hireDate || ''),
+                    baseSalary: 0,
+                    positionAllow: 0,
+                    headAllow: calcHeadAllow(name),
+                    duty: 0,
+                    dueDays: due,
+                    actualDays: due,
+                    id: uid(),
+                    createdAt: now,
+                    updatedAt: now
+                };
+                // 出勤数据：从办公室教师考勤调入
+                var attNew = pullAttendance({ name: name, empNo: empNo });
+                var hasNew = Object.keys(attNew).length > 0;
+                if (hasNew) {
+                    ATTEND_FIELDS.forEach(function (f) {
+                        if (f.src && attNew[f.src] != null) newRec[f.k] = Number(attNew[f.src]) || 0;
+                    });
+                }
+                var amtNew = calcAttendanceAmounts(attNew, newRec);
+                newRec.lateDeduct = amtNew.deduct;
+                newRec.attDeduct = amtNew.deduct;
+                newRec.fullAttend = amtNew.fullAttend;
+                var scoreNew = scoreAdjustmentFor(newRec);
+                newRec.perfAuto = round2(amtNew.perfPay + scoreNew.net);
+                recalcPerf(newRec);
+                newRec.scoreReward = scoreNew.reward;
+                newRec.scorePenalty = scoreNew.penalty;
+                newRec.attReward = amtNew.perfPay;
+                newRec.attendance = amtNew.attendPay;
+                newRec.attAttendPay = amtNew.attendPay;
+                recalcActualDays(newRec);
+                recalcNetPay(newRec);
+                // 新生成工资条：入账时固化绩效/扣款明细快照与制表人、签字日期
+                applySnapshot(newRec, attNew, scoreNew);
+                arr.push(newRec);
+                added++;
+            }
+        });
+
+        // 重排序号（按工号自然序）
+        var monthRecs = arr.filter(function (r) {
+            return r.term === currentTerm && parseInt(r.month, 10) === state.month;
+        });
+        monthRecs.sort(function (a, b) {
+            // 与办公室教职工名册排序一致：类别（领导→中文→缅文→佤文→后勤）→ 工号 → 姓名
+            return SJ.Utils.compareStaff(
+                { position: a.position || '', teacherNo: a.empNo || '', name: a.name || '' },
+                { position: b.position || '', teacherNo: b.empNo || '', name: b.name || '' }
+            );
+        });
+        monthRecs.forEach(function (r, i) { r.seq = i + 1; });
+
+        SJ.Dao.save(KEY, arr);
+        return { added: added, updated: updated, skipped: skipped };
+    }
+
+    // ========== 导出当前月 ==========
+    function exportExcel() {
+        if (!currentTerm) { SJ.Utils.alert('请先选择学年学期', 'warning'); return; }
+        var list = recs(state.month);
+        if (!list.length) { SJ.Utils.alert('本月暂无工资记录，无法导出', 'warning'); return; }
+        try {
+            var wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, buildSheet(list), 'Sheet1');
+            XLSX.utils.book_append_sheet(wb, buildDetailSheet(list), '明细附表');
+            var fileName = ExcelExport.makeFileName(currentTerm, state.month + '月工资表', '导出');
+            ExcelExport.saveWorkbook(wb, fileName);
+            SJ.Utils.alert('导出成功', 'success');
+        } catch (e) {
+            SJ.Utils.alert('导出失败：' + (e && e.message ? e.message : e));
+        }
+    }
+
+    // ========== 导入 ==========
+    function normalizeText(v) { return String(v == null ? '' : v).replace(/\s+/g, ''); }
+
+    function toNumber(v) {
+        if (v === '' || v == null) return '';
+        var s = String(v).replace(/[,，\s]/g, '');
+        if (s === '') return '';
+        var n = Number(s);
+        return isNaN(n) ? NaN : n;
+    }
+
+    function excelDateToYmd(v) {
+        if (v === '' || v == null) return '';
+        if (typeof v === 'number') {
+            var d = new Date(Math.round((v - 25569) * 86400000));
+            return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+        }
+        var s = $.trim(String(v));
+        var m = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/.exec(s);
+        if (m) return m[1] + '-' + pad2(m[2]) + '-' + pad2(m[3]);
+        var m2 = /^(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(s);
+        if (m2) return m2[1] + '-' + pad2(m2[2]) + '-' + pad2(m2[3]);
+        return s;
+    }
+
+    $('#prImportFile').on('change', function () {
+        var file = this.files && this.files[0];
+        if (!file) return;
+        if (!window.XLSX) { SJ.Utils.alert('未检测到 xlsx 库'); return; }
+        var reader = new FileReader();
+        reader.onerror = function () { try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e) { alert('文件读取失败，请重试'); } };
+        reader.onload = function (ev) {
+            try {
+                var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+                var ws = wb.Sheets[wb.SheetNames[0]];
+                if (!ws) { SJ.Utils.alert('文件中没有工作表', 'warning'); return; }
+                var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                parseImport(aoa, file);
+            } catch (e) {
+                SJ.Utils.alert('读取失败：' + (e && e.message ? e.message : e));
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    });
+
+    function parseImport(aoa, file) {
+        var errors = [], warnings = [], valid = [];
+        var COLS = FIELDS.length;
+
+        // 定位子表头行：B 列「薪资类型」+ C 列「工号」+ D 列「姓名」
+        var headIdx = -1;
+        for (var r = 0; r < Math.min(aoa.length, 10); r++) {
+            var row = aoa[r] || [];
+            var c1 = normalizeText(row[1]), c2 = normalizeText(row[2]), c3 = normalizeText(row[3]);
+            if (c2.indexOf('工号') >= 0 && c3.indexOf('姓名') >= 0) { headIdx = r; break; }
+            if (c1.indexOf('薪资') >= 0 && c3.indexOf('姓名') >= 0) { headIdx = r; break; }
+        }
+        if (headIdx < 0) {
+            SJ.Utils.alert('未识别到表头：请确认文件中包含「薪资类型 / 工号 / 姓名」列，并使用本系统下载的模板', 'warning');
+            return;
+        }
+
+        // 识别文件月份
+        var fileMonth = 0;
+        for (var r2 = 0; r2 < headIdx; r2++) {
+            var txt = (aoa[r2] || []).join(' ');
+            var mm = /月份\s*[:：]?\s*(\d{1,2})/.exec(txt) || /(\d{1,2})\s*月份/.exec(txt);
+            if (mm) { fileMonth = parseInt(mm[1], 10); break; }
+        }
+        if (!fileMonth) {
+            var fnm = /(\d{1,2})\s*月/.exec(file.name || '');
+            if (fnm) fileMonth = parseInt(fnm[1], 10);
+        }
+        if (fileMonth && fileMonth !== state.month) {
+            errors.push('文件为 ' + fileMonth + ' 月份的工资表，当前页面为 ' + state.month + ' 月，请先切换到 ' + fileMonth + ' 月再导入');
+        } else if (!fileMonth) {
+            warnings.push('未识别到文件月份，已按当前页面 ' + state.month + ' 月导入');
+        }
+
+        // 表头列名 → 列号（子表头优先，其次分组表头）；用于按列名取值，兼容旧模板/列序变动
+        var colMap = {};
+        [aoa[headIdx - 1], aoa[headIdx]].forEach(function (hrow, hi) {
+            if (!hrow) return;
+            for (var hc = 0; hc < hrow.length; hc++) {
+                var hn = normalizeText(hrow[hc]);
+                if (!hn) continue;
+                if (hi === 0) { if (colMap[hn] == null) colMap[hn] = hc; }
+                else { colMap[hn] = hc; }   // 子表头覆盖分组表头
+            }
+        });
+        var useColMap = Object.keys(colMap).length >= 5;
+        function colOfField(f, ci) {
+            if (f.k === 'seq') return colMap['序号'] != null ? colMap['序号'] : 0;
+            var n1 = normalizeText(f.t), n2 = normalizeText(f.x || '');
+            if (colMap[n1] != null) return colMap[n1];
+            if (n2 && colMap[n2] != null) return colMap[n2];
+            return useColMap ? -1 : ci;   // 表头里没有这列 → 按缺列处理，不硬套位置
+        }
+
+        // 数据行
+        var seenKey = {};
+        for (var i = headIdx + 1; i < aoa.length; i++) {
+            var raw = aoa[i] || [];
+            var rowNo = i + 1;
+            var line = [];
+            for (var c = 0; c < COLS; c++) line.push(raw[c] == null ? '' : raw[c]);
+
+            // 合计/签字区：结束
+            if (normalizeText(line[0]).indexOf('合计') >= 0) break;
+            if (normalizeText(line[0]).indexOf('部门主管签字') >= 0 ||
+                normalizeText(line[0]).indexOf('核实人员签字') >= 0) break;
+
+            // 模板空行：除序号/薪资类型/工号外全空
+            var hasData = false;
+            for (var c2 = 3; c2 < COLS; c2++) {
+                if (normalizeText(line[c2]) !== '') { hasData = true; break; }
+            }
+            if (!hasData) continue;
+
+            var rec = { term: currentTerm, month: state.month };
+            var rowErr = '';
+            FIELDS.forEach(function (f, ci) {
+                var idx = colOfField(f, ci);
+                if (idx < 0) {
+                    rec[f.k] = (f.kind === 'int' || f.kind === 'num') ? 0 : '';
+                    return;
+                }
+                var v = line[idx];
+                if (f.kind === 'int' || f.kind === 'num') {
+                    var n = toNumber(v);
+                    if (isNaN(n)) {
+                        rowErr = '第 ' + rowNo + ' 行「' + f.t + '」（' + XLSX.utils.encode_col(idx) + ' 列）不是有效数字：' + v;
+                        return;
+                    }
+                    rec[f.k] = n;
+                } else if (f.kind === 'date') {
+                    rec[f.k] = excelDateToYmd(v);
+                } else {
+                    rec[f.k] = $.trim(String(v == null ? '' : v));
+                }
+            });
+            if (rowErr) { errors.push(rowErr); continue; }
+            if (!rec.name) {
+                errors.push('第 ' + rowNo + ' 行「姓名」（D 列）为空，请补全后再导入');
+                continue;
+            }
+            // 导入时也自动补齐应出勤天数、重算实际出勤天数与应发工资
+            ensureDueDays(rec);
+            recalcActualDays(rec);
+            recalcPerf(rec);
+            recalcNetPay(rec);
+
+            var k = keyOf(rec);
+            if (seenKey[k]) {
+                errors.push('第 ' + rowNo + ' 行与第 ' + seenKey[k] + ' 行数据重复（工号/姓名相同），请删除重复行');
+                continue;
+            }
+            seenKey[k] = rowNo;
+            valid.push({ rec: rec });
+        }
+
+        if (!valid.length && !errors.length) {
+            SJ.Utils.alert('文件中没有可导入的工资数据（模板空行会自动跳过）', 'warning');
+            return;
+        }
+
+        // 统计新增/更新
+        var exist = recs(state.month);
+        var existMap = {};
+        exist.forEach(function (r) { existMap[keyOf(r)] = r; });
+        var addN = 0, updN = 0;
+        valid.forEach(function (item) {
+            if (existMap[keyOf(item.rec)]) updN++; else addN++;
+        });
+
+        SJ.Utils.importConfirm({
+            title: '导入工资表（' + state.month + '月）',
+            summary: '共读取 <b>' + valid.length + '</b> 条有效记录：新增 <b>' + addN + '</b> 条，更新 <b>' + updN + '</b> 条。',
+            errors: errors,
+            warnings: warnings,
+            okText: '确认导入',
+            onConfirm: function () {
+                var arr = SJ.Dao.list(KEY) || [];
+                var idx = {};
+                arr.forEach(function (r) {
+                    if (r.term === currentTerm && parseInt(r.month, 10) === state.month) idx[keyOf(r)] = r;
+                });
+                var added = 0, updated = 0;
+                valid.forEach(function (item) {
+                    var k = keyOf(item.rec);
+                    var old = idx[k];
+                    var now = new Date().toISOString();
+                    if (old) {
+                        var merged = $.extend({}, old, item.rec);
+                        merged.id = old.id;
+                        merged.createdAt = old.createdAt || now;
+                        merged.updatedAt = now;
+                        var pos = arr.indexOf(old);
+                        if (pos >= 0) arr[pos] = merged;
+                        updated++;
+                    } else {
+                        item.rec.id = uid();
+                        item.rec.createdAt = now;
+                        item.rec.updatedAt = now;
+                        arr.push(item.rec);
+                        added++;
+                    }
+                });
+                SJ.Dao.save(KEY, arr);
+                renderBody();
+                return { message: '新增 ' + added + ' 条，更新 ' + updated + ' 条。' };
+            }
+        });
+    }
+
+    // ========== 工资制度查阅抽屉（参考政教处「校纪管理」） ==========
+    var SALARY_RULE_DOCS = [
+        { key: 'overview', tab: '总览' },
+        { key: 'structure', tab: '工资结构' },
+        { key: 'performance', tab: '绩效考核' },
+        { key: 'bonus', tab: '年终奖与岗位职责' }
+    ];
+    var SALARY_RULE_TEXTS = {
+        overview:
+'教职工薪酬制度\n\n' +
+'一、总则\n' +
+'为有效促进榮玲康胶队中小学教育事业蓬勃发展，打造一支专业精良、富有活力、长期稳定的教职工队伍，充分激发教职工的工作热情与创造力，明晰工作职责，完善管理规范，确保学校日常工作及教学活动有条不紊地开展，持续提升教育教学质量，依据本校实际状况，特制定本教职工薪酬制度。\n\n' +
+'二、原则\n' +
+'遵循按劳分配、多劳多得、绩优薪优、奖勤罚懒的原则。\n\n' +
+'五、工资发放时间\n' +
+'当月工资于次月 15 日之前发放；如遇节假日等特殊情况，由校长提前向全体教职工说明。假期期间仅发放基本工资。\n\n' +
+'六、附则\n' +
+'本制度由校委会负责解释。\n' +
+'本制度自发布之日起施行，此前有关规定与本制度不一致的，以本制度为准。\n\n' +
+'榮玲康胶队中小学\n' +
+'试行\n' +
+'2026 年 11 月 04日',
+        structure:
+'三、工资结构\n\n' +
+'（一）基本工资\n' +
+'依据教师学历和职称确定，具体标准如下：\n' +
+'初中毕业教师：1600 元/月\n' +
+'高中毕业教师：1700 元/月\n' +
+'师范类函授教师：1800 元/月\n' +
+'短期师范教师：1900 元/月\n' +
+'中师教师：2000 元/月\n' +
+'大专教师：2100 元/月\n' +
+'本科教师：2200 元/月\n' +
+'注：拥有教师资格证的教师，在对应基本工资基础上加 100 元。\n\n' +
+'（二）职位津贴\n' +
+'校  长：1000 元/月\n' +
+'副校长：800 元/月\n' +
+'主  任：600 元/月\n' +
+'副主任：400 元/月\n' +
+'组  长：200 元/月\n\n' +
+'（三）班主任津贴\n' +
+'按每个学生 3 元的标准发放。\n\n' +
+'（四）工龄津贴\n' +
+'由公司规定。\n\n' +
+'（五）课时工资\n' +
+'基本课时量要求：\n' +
+'学前班、一年级、二年级教师每周须完成 25 节基本课时量。\n' +
+'三年级、四年级、五年级教师每周须完成 24 节基本课时量。\n' +
+'六年级至九年级教师及专业课教师每周须完成 23 节基本课时量。\n' +
+'课时工资计算：\n' +
+'超出规定基本课时量的课时，每节课时按 10 元计发。\n' +
+'未完成基本课时量的课时，每节课时按 10 元扣减。\n\n' +
+'（六）节日补贴\n' +
+'由公司规定。\n\n' +
+'（七）岗位职责津贴\n' +
+'普通教师岗位职责津贴统一标准为 200 元/月。已享受职位津贴的校领导及管理岗位人员不重复享受，后勤人员不享受。',
+        performance:
+'四、绩效考核与奖惩\n\n' +
+'（一）考勤\n' +
+'假期工资规定：\n' +
+'产假、婚假、丧假、工伤假期间不扣除工资。\n' +
+'全月无缺勤的全勤奖励，按本章（二）绩效考核核算规则执行。\n' +
+'日常考勤扣款（迟到、早退、旷工、事假、病假等）的绩效核算标准，按本章（二）绩效考核核算规则执行。\n' +
+'因特殊原因需请长假且停发工资的，按停薪留职处理。\n\n' +
+'（二）绩效考核核算规则\n' +
+'事假1天：绩效 -50 元（已按规定履行书面请假手续，未提供医疗凭证。）\n' +
+'事假1节课：绩效 -10 元（按实际课时折算为事假。）\n' +
+'病假1天：绩效 -20 元（须提供有效就医凭证；无凭证的按事假认定。法定病假政策优先适用。）\n' +
+'病假1节课：绩效 -5 元（按实际课时折算为病假。）\n' +
+'迟到1次：绩效 -10 元（未按规定时间到岗，但未耽误课堂教学。）\n' +
+'课堂迟到20分钟及以上（教学事故）：绩效 -50 元（迟到20分钟及以上，严重耽误课堂教学，按教学事故认定处理。）\n' +
+'早退1次：绩效 -20 元（未经批准擅自提前离岗。）\n' +
+'旷工1天：绩效 -100 元（未经批准擅自不到岗。）\n' +
+'旷工1节课：绩效 -20 元（未经批准缺课或空堂脱岗。）\n' +
+'周例会无故请假：绩效 -25 元（因公或病事假经正常审批的，不予扣减，仅针对无故不参会情形。）\n' +
+'全月全勤：绩效 +100 元（全月无迟到、早退、旷工、事假、病假等缺勤情形；当月有考勤扣款的，不予发放。）\n' +
+'班级荣获流动红旗：绩效 +60 元（班级集体荣誉奖励，发放至对应班主任或班级。）\n' +
+'宿舍荣获流动红旗：绩效 +20 元（宿舍集体荣誉奖励，发放至对应监管老师或舍长。）\n' +
+'履职欠妥：绩效 -20 元（工作落实不够细致、执行标准不高，无明显差错、无不良后果，属轻微情形。）\n' +
+'工作失误：绩效 -30 元（工作中出现疏漏或流程差错，产生瑕疵或一定不良影响，属较重情形。）\n' +
+'代课1节：绩效 +10 元（由学校统一安排顶替授课。）\n' +
+'学生未按规定穿着校服（班级管控）：绩效 -3 元/次（经日常督查，因班级管理不到位致学生未按规定穿着校服，扣减班主任绩效，不向学生收取费用。）\n' +
+'学生未按规定佩戴校卡（班级管控）：绩效 -1 元/次（经日常督查，因班级管理不到位致学生未按规定佩戴校卡，扣减班主任绩效，不向学生收取费用。）\n' +
+'教师未按规定穿着岗位制服：绩效 -10 元/次（经日常督查，教师上岗未按规定穿着岗位制服，扣减本人绩效，不涉及学生收费。）\n' +
+'值周失误：绩效 -30 元（值周岗位履职不到位，未按规定完成值周岗位职责。）\n' +
+'值周工作到位：绩效 +10 元/人（值周岗位履职到位，按规定完成值周职责，奖励对应值周老师每人10元。）\n' +
+'教室卫生不干净：绩效 -10 元（经日常卫生检查，教室卫生不合格。）\n' +
+'环境区卫生不干净：绩效 -10 元（经日常卫生检查，环境区卫生不合格。）\n' +
+'周末及节假日值班：绩效 +20 元/天（按实际值班天数计发，每天20元。）\n\n' +
+'（三）学生成绩奖励与处罚\n' +
+'以学生语文、数学、佤文、英语、缅文科目期中、期末成绩为评比依据，一年评比四次。班级平均分奖励与处罚标准如下：\n' +
+'90 分及以上：主科奖励 800，副科、缅、佤、英奖励 500\n' +
+'80 分（含）-90 分（不含）：主科奖励 600，副科、缅、佤、英奖励 400\n' +
+'70 分（含）-80 分（不含）：主科奖励 400，副科、缅、佤、英奖励 300\n' +
+'60 分（含）-70 分（不含）：主科奖励 200，副科、缅、佤、英奖励 100\n' +
+'50 分（含）-60 分（不含）：主科罚款 100，副科、缅、佤、英罚款 200\n' +
+'50 分以下（不含 50 分）：主科罚款 200，副科、缅、佤、英罚款 400\n' +
+'40 分以下（不含 40 分）：主科罚款 400，副科、缅、佤、英罚款 600\n' +
+'35 分以下（不含 35 分）：主科罚款 600，副科、缅、佤、英罚款 800\n' +
+'30 分以下（不含 30 分）：结合平时工作态度，给予留职查看处分并扣除当月工资 1000 元；连续三次班级平均分在 30 分以下（不含 30 分），不论何种原因，学校予以辞退。\n' +
+'担任双班主科或两门主科教学的教师，按所教班级 / 科目的综合平均分计算奖励或处罚，奖金或罚金在当月工资中增减。\n' +
+'附则一：幼儿园、学前班的语言、拼音、数学视同主科，按主科档核算。\n' +
+'附则二：同一教师同一次考试兼教主科与副科的，主科占 70%、副科占 30% 折算后合并为一笔，在当月工资中增减。',
+        bonus:
+'四、绩效考核与奖惩\n\n' +
+'（四）年终奖金\n' +
+'学年末开展全体教师评比，由教务处依据各班教师所教学生成绩、考勤情况、平时工作表现、班级管理成效等方面进行综合评估，评选出第一名、第二名、第三名。奖金标准如下：\n' +
+'第一名：1600 元\n' +
+'第二名：1200 元\n' +
+'第三名：800 元\n' +
+'年终奖金每学年评比一次，不计入月工资范畴。\n\n' +
+'（五）岗位职责\n' +
+'岗位职责：\n' +
+'全体教职工落实岗位责任制，普通教师对组长负责，组长对主任负责，主任对校长负责，校长对团队负责人负责。\n' +
+'岗位职责涵盖学校日常事务处理、班级管理、备课、上课、批改作业、班级卫生管理、学生纪律维护、突发事件处置等工作。\n' +
+'各部门需相互监督、做好工作记录，月底由校委会对普通教师当月工作情况进行评判；若工作存在不足，可扣除月工资 30-200 元。\n' +
+'校长对校委会成员的工作进行评判，校委会人员若工作不到位，扣除的罚金为普通教师相同事故扣款金额的双倍。\n' +
+'校长、副校长若出现工作失职、玩忽职守的情况，由公司进行处罚。\n' +
+'工作完成出色且无工作事故的教职工，当月给予 100 元奖励。'
+    };
+
+    // 保留现有排版，仅按 DOCX 原文显示日常考核及学生成绩条款。
+    function renderPerformanceRuleDoc(text) {
+        var lines = text.split('\n');
+        var dailyRows = [], gradeRows = [];
+        var standardRe = /^(.+?)：绩效\s*([+-])\s*([\d.]+)\s*(元(?:\/[人次天])?)(?:\s*[（(](.+?)[）)])?$/;
+        var gradeRe = /^(.+?)：(.+?)(奖励|罚款)\s*([\d.]+)，(.+?)(奖励|罚款)\s*([\d.]+)$/;
+        var disciplineRe = /^(30 分以下（不含 30 分）)：(.+)$/;
+        lines.forEach(function (line) {
+            var t = line.trim(), m = t.match(standardRe);
+            if (m) {
+                dailyRows.push({ item: m[1].trim(), amount: '绩效' + (m[2] + m[3] + m[4]).replace(/\s/g, ''),
+                    desc: (m[5] || '').trim() });
+                return;
+            }
+            var gm = t.match(gradeRe), dm = t.match(disciplineRe);
+            if (gm) gradeRows.push({ range: gm[1].trim(), act1: gm[3], val1: gm[4], act2: gm[6], val2: gm[7] });
+            if (dm) gradeRows.push({ range: dm[1], discipline: dm[2] });
+        });
+        var html = '';
+        lines.forEach(function (line) {
+            var t = line.trim();
+            if (standardRe.test(t) || gradeRe.test(t) || disciplineRe.test(t)) return;
+            if (!t) { html += '<div class="pr-rule-doc"></div>'; return; }
+            if (/^四、/.test(t)) {
+                html += '<h2 class="pr-rule-doc">' + esc(t) + '</h2>';
+                return;
+            }
+            if (/^（[一二三四五六七八九十]+）/.test(t)) {
+                html += '<h3 class="pr-rule-doc">' + esc(t) + '</h3>';
+                if (/^（二）/.test(t)) {
+                    var rewardRows = dailyRows.filter(function (r) { return r.amount.indexOf('+') >= 0; });
+                    var deductRows = dailyRows.filter(function (r) { return r.amount.indexOf('-') >= 0; });
+                    html += '<p class="pr-rule-doc">教职工日常考核事项及绩效核算标准如下：</p>';
+                    html += buildRuleTable('加分项（绩效 +）', 'reward', rewardRows);
+                    html += buildRuleTable('扣分项（绩效 -）', 'deduct', deductRows);
+                }
+                return;
+            }
+            html += '<p class="pr-rule-doc">' + esc(t) + '</p>';
+            if (/^以学生语文、数学、佤文、英语、缅文科目/.test(t)) html += buildGradeTable(gradeRows);
+        });
+        return html;
+    }
+
+    function renderRuleDoc(text) {
+        var lines = text.split('\n');
+        var html = '';
+        var inFooter = false;
+        var deductRows = [];   // 扣款项
+        var rewardRows = [];   // 奖励项
+        var salaryRows = [];   // 薪资标准行（名称：金额 元/月）
+        var gradeRows = [];    // 成绩奖扣行（连续奖励或扣款分别组成一张表）
+        function flushTables() {
+            if (deductRows.length) {
+                html += buildRuleTable('扣款项（绩效 -）', 'deduct', deductRows);
+                deductRows = [];
+            }
+            if (rewardRows.length) {
+                html += buildRuleTable('奖励项（绩效 +）', 'reward', rewardRows);
+                rewardRows = [];
+            }
+            if (salaryRows.length) {
+                html += buildSalaryTable(salaryRows);
+                salaryRows = [];
+            }
+            if (gradeRows.length) {
+                html += buildGradeTable(gradeRows);
+                gradeRows = [];
+            }
+        }
+        lines.forEach(function (line) {
+            var t = line.trim();
+            if (!t) { flushTables(); html += '<div class="pr-rule-doc"></div>'; return; }
+            // 落款
+            if (/^榮玲康胶队中小学$/.test(t) || /^\d{4}\s*年/.test(t) || /^试行$/.test(t)) {
+                flushTables();
+                if (!inFooter) { html += '<div class="pr-rule-doc pr-rule-footer">'; inFooter = true; }
+                html += '<div>' + esc(t) + '</div>';
+                return;
+            }
+            inFooter = false;
+            if (/^教职工薪酬制度$/.test(t)) {
+                flushTables();
+                html += '<h1 class="pr-rule-doc">' + esc(t) + '</h1>';
+                return;
+            }
+            // 章节标题前先输出表格
+            if (/^[一二三四五六七八九十]+、/.test(t)) {
+                flushTables();
+                html += '<h2 class="pr-rule-doc">' + esc(t) + '</h2>';
+                return;
+            }
+            if (/^（[一二三四五六七八九十]+）/.test(t)) {
+                flushTables();
+                html += '<h3 class="pr-rule-doc">' + esc(t) + '</h3>';
+                return;
+            }
+            if (/^注[:：]/.test(t)) {
+                flushTables();
+                html += '<p class="pr-rule-doc pr-rule-note">' + esc(t) + '</p>';
+                return;
+            }
+            // 绩效加减分项：拆成「事项 / 金额 / 释义」收集到对应表格
+            var m = t.match(/^(.+?)：绩效\s*([+-])\s*([\d.]+)\s*(元(?:\/[人次天])?)(?:\s*[（(](.+?)[）)])?$/);
+            if (m) {
+                var row = { item: m[1].trim(), amount: '绩效' + (m[2] + m[3] + m[4]).replace(/\s/g, ''), desc: (m[5] || '').trim() };
+                if (m[2] === '-') deductRows.push(row); else rewardRows.push(row);
+                return;
+            }
+            // 薪资标准行（名称：金额 元/月）→ 两列表格
+            var sm = t.match(/^(.+?)：\s*([\d.]+)\s*元(\/月)?$/);
+            if (sm) {
+                salaryRows.push({ name: sm[1].trim(), amount: sm[2], unit: sm[3] ? 'month' : 'bonus' });
+                return;
+            }
+            // 成绩奖扣行：连续奖励、连续扣款分别归类成表，避免交叉凌乱
+            var gm = t.match(/^(.+?)：(.+?)(奖励|扣款)\s*([\d.]+)\s*元，(.+?)(奖励|扣款)\s*([\d.]+)\s*元$/);
+            if (gm) {
+                gradeRows.push({ range: gm[1].trim(), subject1: gm[2].trim(), act1: gm[3], val1: gm[4],
+                    subject2: gm[5].trim(), act2: gm[6], val2: gm[7] });
+                return;
+            }
+            // 遇到非表格行，先把已收集的表格输出
+            flushTables();
+            html += '<p class="pr-rule-doc">' + esc(t) + '</p>';
+        });
+        flushTables();
+        if (inFooter) html += '</div>';
+        return html;
+    }
+
+    function buildRuleTable(title, kind, rows) {
+        var tagCls = kind === 'reward' ? 'tag-reward' : 'tag-deduct';
+        var h = '<div class="pr-rule-doc">';
+        if (title) h += '<div class="pr-rule-tag ' + tagCls + '">' + esc(title) + '（' + rows.length + '项）</div>';
+        h += '<table class="pr-rule-table">';
+        h += '<thead><tr>' +
+            '<th style="width:30%;">考核事项</th>' +
+            '<th style="width:14%;text-align:center;">绩效核算标准</th>' +
+            '<th>认定释义（考核备查）</th>' +
+            '</tr></thead><tbody>';
+        rows.forEach(function (r) {
+            var amtCls = r.amount.indexOf('-') >= 0 ? 'num-negative' : 'num-positive';
+            h += '<tr>' +
+                '<td>' + esc(r.item) + '</td>' +
+                '<td class="' + amtCls + '" style="text-align:center;">' + esc(r.amount) + '</td>' +
+                '<td>' + (r.desc ? esc(r.desc) : '—') + '</td>' +
+                '</tr>';
+        });
+        h += '</tbody></table></div>';
+        return h;
+    }
+
+    function buildSalaryTable(rows) {
+        var isPosition = rows.some(function (r) { return r.name.replace(/\s/g, '') === '校长'; });
+        var isBonus = rows.length && rows[0].unit === 'bonus';
+        var nameHead = isBonus ? '名次' : (isPosition ? '职位' : '教师类型');
+        var amountHead = isBonus ? '奖金（元）' : (isPosition ? '职位津贴（元 / 月）' : '基本工资（元 / 月）');
+        var h = '<div class="pr-rule-doc"><table class="pr-rule-table">';
+        h += '<thead><tr>' +
+            '<th style="width:60%;">' + nameHead + '</th>' +
+            '<th style="text-align:center;">' + amountHead + '</th>' +
+            '</tr></thead><tbody>';
+        rows.forEach(function (r) {
+            h += '<tr>' +
+                '<td>' + esc(r.name) + '</td>' +
+                '<td class="num-positive" style="text-align:center;font-weight:700;">' + esc(r.amount) + '</td>' +
+                '</tr>';
+        });
+        h += '</tbody></table></div>';
+        return h;
+    }
+
+    function buildGradeTable(rows) {
+        var mainLabel = SJ.ScorePayPolicy ? SJ.ScorePayPolicy.MAIN_LABEL : '主科';
+        var otherLabel = SJ.ScorePayPolicy ? SJ.ScorePayPolicy.OTHER_LABEL : '副科、缅、佤、英';
+        var h = '<div class="pr-rule-doc"><table class="pr-rule-table">';
+        h += '<thead><tr>' +
+            '<th>平均分</th>' +
+            '<th style="text-align:center;">' + esc(mainLabel) + '奖励 / 处罚（元）</th>' +
+            '<th style="text-align:center;">' + esc(otherLabel) + '奖励 / 处罚</th></tr></thead><tbody>';
+        rows.forEach(function (r) {
+            h += '<tr>' +
+                '<td>' + esc(r.range) + '</td>';
+            if (r.discipline) {
+                h += '<td colspan="2" class="num-negative">' + esc(r.discipline) + '</td></tr>';
+                return;
+            }
+            var cls1 = r.act1 === '奖励' ? 'num-positive' : 'num-negative';
+            var cls2 = r.act2 === '奖励' ? 'num-positive' : 'num-negative';
+            h += '<td class="' + cls1 + '" style="text-align:center;font-weight:700;">' + esc(r.act1) + ' ' + esc(r.val1) + '</td>' +
+                '<td class="' + cls2 + '" style="text-align:center;font-weight:700;">' + esc(r.act2) + ' ' + esc(r.val2) + '</td></tr>';
+        });
+        return h + '</tbody></table></div>';
+    }
+
+    // 导出时使用完整制度顺序，避免“总览”中的五、六章提前出现。
+    // 总览预览专用：章节按出现顺序重新编号，避免与其他标签页的三、四章跳号；原始制度文本与导出不受影响
+    var _CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    function renumberOverview(text) {
+        var n = 0;
+        return text.split('\n').map(function (line) {
+            var mm = /^[一二三四五六七八九十]+、(.*)$/.exec(line.trim());
+            if (mm) { n++; return _CN_NUM[n - 1] + '、' + mm[1]; }
+            return line;
+        }).join('\n');
+    }
+
+    function buildSalaryRuleExportHtml() {
+        var overview = SALARY_RULE_TEXTS.overview;
+        var laterMarker = '五、工资发放时间';
+        var splitAt = overview.indexOf(laterMarker);
+        var first = splitAt >= 0 ? overview.slice(0, splitAt) : overview;
+        var later = splitAt >= 0 ? overview.slice(splitAt) : '';
+        var bonus = SALARY_RULE_TEXTS.bonus.replace(/^四、绩效考核与奖惩\s*/, '');
+        return renderRuleDoc(first) +
+            renderRuleDoc(SALARY_RULE_TEXTS.structure) +
+            renderPerformanceRuleDoc(SALARY_RULE_TEXTS.performance) +
+            renderRuleDoc(bonus) + renderRuleDoc(later);
+    }
+
+    function buildSalaryRuleDocx() {
+        var D = window.docx;
+        if (!D || !D.Document || !D.Packer || !D.Table || !D.TableRow || !D.TableCell) {
+            throw new Error('Word 组件未加载，请检查 assets/lib/docx.index.umd.js');
+        }
+        var AT = D.AlignmentType;
+        var children = [];
+        // 版心宽度：A4 纵向，公文页边距 上37 下35 左28 右26 mm
+        var CONTENT_WIDTH = 8844;
+        var F_BODY = { ascii: 'Times New Roman', hAnsi: 'Times New Roman', eastAsia: '仿宋', cs: 'Times New Roman' };
+        var F_TITLE = { ascii: 'Times New Roman', hAnsi: 'Times New Roman', eastAsia: '宋体', cs: 'Times New Roman' };
+        var F_H1 = { ascii: 'Times New Roman', hAnsi: 'Times New Roman', eastAsia: '黑体', cs: 'Times New Roman' };
+        var F_H2 = { ascii: 'Times New Roman', hAnsi: 'Times New Roman', eastAsia: '楷体', cs: 'Times New Roman' };
+        var LINE = 560; // 28 磅固定行距（三号字）
+        var exportSchoolName = schoolName || '榮玲康胶队中小学';
+
+        function makeRun(text, size, bold, font) {
+            return new D.TextRun({
+                text: text, size: size, bold: !!bold, color: '000000', font: font || F_BODY
+            });
+        }
+
+        // 学校红头文件头：与值周安排、通知、德育文档导出共用 letterhead.js 内嵌图片
+        function addLetterhead() {
+            var b64 = window.SJ_LETTERHEAD_B64 ||
+                (window.SJ_DOC_ASSETS && window.SJ_DOC_ASSETS.headRed && window.SJ_DOC_ASSETS.headRed.b64) || '';
+            var headRun = null;
+            if (b64 && D.ImageRun) {
+                try {
+                    var bin = atob(b64);
+                    var bytes = new Uint8Array(bin.length);
+                    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    headRun = new D.ImageRun({ data: bytes, type: 'png', transformation: { width: 590, height: 124 } });
+                } catch (e) { headRun = null; }
+            }
+            if (headRun) {
+                children.push(new D.Paragraph({ alignment: AT.CENTER, spacing: { before: 0, after: 400 }, children: [headRun] }));
+            } else {
+                children.push(new D.Paragraph({
+                    alignment: AT.CENTER,
+                    spacing: { before: 0, after: 400, line: 600, lineRule: 'exact' },
+                    children: [new D.TextRun({ text: exportSchoolName + '文件', font: F_TITLE, size: 56, bold: true, color: 'D40000' })]
+                }));
+            }
+        }
+
+        // 落款：单位名称、试行、成文日期整体居右，右缘距版心右边线空四字
+        function addSignature(lines) {
+            var tw = function (t) {
+                return String(t).split('').reduce(function (n, ch2) {
+                    return n + (/[\x00-\x7f]/.test(ch2) ? 160 : 320);
+                }, 0);
+            };
+            var maxW = 0;
+            lines.forEach(function (t) { maxW = Math.max(maxW, tw(t)); });
+            var signLeft = Math.max(0, CONTENT_WIDTH - 2560 - maxW);
+            lines.forEach(function (t, i) {
+                children.push(new D.Paragraph({
+                    alignment: AT.CENTER,
+                    indent: { left: signLeft },
+                    spacing: { before: i === 0 ? 480 : 0, after: 0, line: LINE, lineRule: 'exact' },
+                    children: [makeRun(t, 32, true, F_BODY)]
+                }));
+            });
+        }
+
+        // 公文版式：标题宋体二号加粗；一级标题黑体三号；二级标题楷体三号；正文仿宋三号、28 磅固定行距
+        function addParagraph(text, kind, el) {
+            text = String(text == null ? '' : text).trim();
+            if (!text) return;
+            var opts = {
+                alignment: AT.JUSTIFIED,
+                spacing: { before: 0, after: 0, line: LINE, lineRule: 'exact' },
+                indent: { firstLine: 640 },
+                children: [makeRun(text, 32, false, F_BODY)]
+            };
+            if (kind === 'h1') {
+                opts.alignment = AT.CENTER;
+                opts.indent = undefined;
+                opts.spacing = { before: 0, after: 320, line: 600, lineRule: 'exact' };
+                opts.children = [makeRun(text, 44, true, F_TITLE)];
+            } else if (kind === 'h2') {
+                opts.spacing = { before: 120, after: 60, line: LINE, lineRule: 'exact' };
+                opts.children = [makeRun(text, 32, true, F_H1)];
+            } else if (kind === 'h3') {
+                opts.spacing = { before: 80, after: 40, line: LINE, lineRule: 'exact' };
+                opts.children = [makeRun(text, 32, true, F_H2)];
+            } else if (kind === 'label') {
+                opts.alignment = AT.CENTER;
+                opts.indent = undefined;
+                opts.keepNext = true;
+                opts.spacing = { before: 160, after: 80, line: 400, lineRule: 'exact' };
+                opts.children = [makeRun(text, 28, true, F_H1)];
+            } else if (kind === 'note') {
+                opts.spacing = { before: 60, after: 60, line: LINE, lineRule: 'exact' };
+                opts.children = [makeRun(text, 28, false, F_H2)];
+            }
+            children.push(new D.Paragraph(opts));
+        }
+
+        function columnWidths(table, columnCount) {
+            var firstHead = table.rows.length && table.rows[0].cells.length
+                ? table.rows[0].cells[0].textContent.trim() : '';
+            if (columnCount === 2) return [5416, 3428];
+            if (columnCount === 3 && firstHead === '考核事项') return [2000, 1400, 5444];
+            if (columnCount === 3) return [2400, 3222, 3222];
+            var widths = [], used = 0;
+            for (var i = 0; i < columnCount; i++) {
+                var w = i === columnCount - 1 ? CONTENT_WIDTH - used : Math.floor(CONTENT_WIDTH / columnCount);
+                widths.push(w);
+                used += w;
+            }
+            return widths;
+        }
+
+        function addTable(table) {
+            var columnCount = 0;
+            for (var r = 0; r < table.rows.length; r++) {
+                var count = 0;
+                for (var c = 0; c < table.rows[r].cells.length; c++) {
+                    count += parseInt(table.rows[r].cells[c].colSpan, 10) || 1;
+                }
+                columnCount = Math.max(columnCount, count);
+            }
+            if (!columnCount) return;
+            var widths = columnWidths(table, columnCount);
+            var border = { style: D.BorderStyle.SINGLE, size: 6, color: '000000' };
+            var rows = [];
+            for (var ri = 0; ri < table.rows.length; ri++) {
+                var htmlRow = table.rows[ri];
+                var cells = [];
+                var columnIndex = 0;
+                for (var ci = 0; ci < htmlRow.cells.length; ci++) {
+                    var htmlCell = htmlRow.cells[ci];
+                    var span = parseInt(htmlCell.colSpan, 10) || 1;
+                    var cellWidth = 0;
+                    for (var wi = 0; wi < span; wi++) cellWidth += widths[columnIndex + wi] || 0;
+                    var isHead = ri === 0 || htmlCell.tagName === 'TH';
+                    var align = htmlCell.style.textAlign === 'center' ? AT.CENTER : AT.LEFT;
+                    var isBold = isHead || parseInt(htmlCell.style.fontWeight, 10) >= 600;
+                    var paragraphs = htmlCell.textContent.trim().split('\n').map(function (text) {
+                        return new D.Paragraph({
+                            alignment: align,
+                            spacing: { before: 20, after: 20, line: 320, lineRule: 'exact' },
+                            children: [makeRun(text.trim(), 28, isBold, isHead ? F_TITLE : F_BODY)]
+                        });
+                    });
+                    var cellOpts = {
+                        width: { size: cellWidth, type: D.WidthType.DXA },
+                        margins: { top: 60, bottom: 60, left: 100, right: 100 },
+                        verticalAlign: 'center',
+                        borders: { top: border, bottom: border, left: border, right: border },
+                        children: paragraphs
+                    };
+                    if (span > 1) cellOpts.columnSpan = span;
+                    if (isHead) cellOpts.shading = { fill: 'F2F2F2', type: 'clear', color: 'auto' };
+                    cells.push(new D.TableCell(cellOpts));
+                    columnIndex += span;
+                }
+                rows.push(new D.TableRow({ tableHeader: ri === 0, cantSplit: true, children: cells }));
+            }
+            var tableOpts = {
+                width: { size: CONTENT_WIDTH, type: D.WidthType.DXA },
+                columnWidths: widths,
+                borders: {
+                    top: border, bottom: border, left: border, right: border,
+                    insideHorizontal: border, insideVertical: border
+                },
+                rows: rows
+            };
+            if (D.TableLayoutType && D.TableLayoutType.FIXED) tableOpts.layout = D.TableLayoutType.FIXED;
+            children.push(new D.Table(tableOpts));
+        }
+
+        function directText(el) {
+            var text = '';
+            for (var i = 0; i < el.childNodes.length; i++) {
+                if (el.childNodes[i].nodeType === 3) text += el.childNodes[i].textContent;
+            }
+            return text.trim();
+        }
+
+        function walk(el) {
+            var tag = el.tagName;
+            // 落款整块：单位名称、试行、成文日期一起输出为右对齐署名
+            if (el.style && el.style.textAlign === 'right') {
+                var signLines = [];
+                for (var si = 0; si < el.children.length; si++) {
+                    var signText = el.children[si].textContent.trim();
+                    if (signText) signLines.push(signText);
+                }
+                if (signLines.length) addSignature(signLines);
+                return;
+            }
+            if (tag === 'H1') {
+                addParagraph(el.textContent, 'h1', el);
+                return;
+            }
+            if (tag === 'H2' || tag === 'H3') {
+                addParagraph(el.textContent, tag.toLowerCase(), el);
+                return;
+            }
+            if (tag === 'P') {
+                var pText = el.textContent.trim();
+                addParagraph(pText, /^注[:：]/.test(pText) ? 'note' : 'body', el);
+                return;
+            }
+            if (tag === 'TABLE') {
+                addTable(el);
+                return;
+            }
+            var text = directText(el);
+            if (text) {
+                var isLabel = parseInt(el.style.fontWeight, 10) >= 600;
+                addParagraph(text, isLabel ? 'label' : 'body', el);
+            }
+            for (var i = 0; i < el.children.length; i++) walk(el.children[i]);
+        }
+
+        addLetterhead();
+        var container = document.createElement('div');
+        container.innerHTML = buildSalaryRuleExportHtml();
+        for (var i = 0; i < container.children.length; i++) walk(container.children[i]);
+
+        return new D.Document({
+            title: exportSchoolName + '教职工薪酬制度',
+            creator: exportSchoolName,
+            description: '榮玲康胶队中小学教职工薪酬制度正式打印版',
+            styles: {
+                default: {
+                    document: {
+                        run: { font: F_BODY, size: 32, color: '000000' }
+                    }
+                }
+            },
+            sections: [{
+                properties: {
+                    page: {
+                        size: { width: 11906, height: 16838 },
+                        margin: { top: 2098, right: 1474, bottom: 1984, left: 1588, header: 851, footer: 992 }
+                    }
+                },
+                footers: {
+                    default: new D.Footer({
+                        children: [new D.Paragraph({
+                            alignment: AT.CENTER,
+                            spacing: { before: 0, after: 0, line: 280, lineRule: 'exact' },
+                            children: [
+                                makeRun('— ', 28, false, F_TITLE),
+                                new D.TextRun({ children: [D.PageNumber.CURRENT], size: 28, color: '000000', font: F_TITLE }),
+                                makeRun(' —', 28, false, F_TITLE)
+                            ]
+                        })]
+                    })
+                },
+                children: children
+            }]
+        });
+    }
+
+    // 文件头图片与值周安排、通知、德育文档导出共用 letterhead.js（内嵌 base64，离线可用）
+    function ensureSalaryLetterhead() {
+        if (window.SJ_LETTERHEAD_B64) return Promise.resolve(true);
+        if (window.__prLetterheadTask) return window.__prLetterheadTask;
+        window.__prLetterheadTask = new Promise(function (resolve) {
+            var s = document.createElement('script');
+            s.src = '../assets/js/letterhead.js';
+            s.onload = function () { resolve(!!window.SJ_LETTERHEAD_B64); };
+            s.onerror = function () { resolve(false); };
+            document.head.appendChild(s);
+        });
+        return window.__prLetterheadTask;
+    }
+
+    function exportSalaryRuleDocx() {
+        var $button = $('#pr-rule-export-docx');
+        if ($button.prop('disabled')) return;
+        function resetButton() { $button.prop('disabled', false).text('导出 Word'); }
+        $button.prop('disabled', true).text('正在导出...');
+        var fileName = '教职工薪酬制度.docx';
+        return ensureSalaryLetterhead().then(function () {
+            return window.docx.Packer.toBlob(buildSalaryRuleDocx());
+        }).then(function (blob) {
+            if (!blob || !blob.size) throw new Error('生成的文件为空');
+            return SJ.FileSaver.save(blob, fileName);
+        }).then(function (ok) {
+            if (!ok) throw new Error('文件下载失败');
+            SJ.Utils.alert('工资制度 Word 文档已导出，可直接打印', 'success');
+        }).catch(function (e) {
+            console.error('[Payroll] 导出工资制度 Word 失败:', e);
+            SJ.Utils.alert('导出失败：' + (e && e.message ? e.message : e), 'error');
+        }).then(resetButton);
+    }
+
+    function showSalaryRule(key) {
+        key = key || 'overview';
+        var tabsHtml = '<div class="pr-rule-tabs">';
+        SALARY_RULE_DOCS.forEach(function (d) {
+            var on = d.key === key;
+            tabsHtml += '<button type="button" class="btn btn-sm ' + (on ? 'btn-primary' : 'btn-outline-secondary') + ' pr-rule-tab" data-key="' + d.key + '">' + d.tab + '</button>';
+        });
+        tabsHtml += '</div>';
+        var rawText = SALARY_RULE_TEXTS[key] || '';
+        var text = key === 'overview' ? renumberOverview(rawText) : rawText;
+        var bodyHtml = key === 'performance' ? renderPerformanceRuleDoc(text) : renderRuleDoc(text);
+        $('#pr-rule-body').html(tabsHtml + bodyHtml).scrollTop(0);
+        $('#pr-rule-mask').fadeIn(200);
+        $('#pr-rule-modal').css('display', 'flex').animate({ right: '0' }, 280);
+    }
+    function closeSalaryRule() {
+        $('#pr-rule-modal').animate({ right: '-900px' }, 240, function () { $(this).css('display', 'none'); });
+        $('#pr-rule-mask').fadeOut(200);
+    }
+    $(document).on('click', '#pr-btn-salary-rule', function () { showSalaryRule('overview'); });
+    $(document).on('click', '.pr-rule-tab', function () { showSalaryRule($(this).data('key')); });
+    $(document).on('click', '#pr-rule-export-docx', exportSalaryRuleDocx);
+    $(document).on('click', '#pr-rule-close, #pr-rule-mask', closeSalaryRule);
+
+    // ========== 启动 ==========
+    renderPage();
+});
+</script>
+
+<!-- 工资制度查阅抽屉 -->
+<div id="pr-rule-mask" class="pr-rule-mask"></div>
+<div id="pr-rule-modal" class="pr-rule-modal" role="dialog" aria-modal="true" aria-label="教职工薪酬制度">
+    <div class="pr-rule-head">
+        <div class="pr-rule-head-title">
+            <h5 class="pr-rule-head-name">教职工薪酬制度</h5>
+        </div>
+        <div class="pr-rule-head-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="pr-rule-export-docx" title="导出可打印的完整工资制度 Word 文档">导出 Word</button>
+            <button type="button" class="btn-close" id="pr-rule-close" aria-label="关闭"></button>
+        </div>
+    </div>
+    <div id="pr-rule-body" class="pr-rule-body"></div>
+</div>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

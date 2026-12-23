@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>系统首页 - 榮玲康胶队中小学师生管理系统</title>
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        /* ===== 首页（电脑后台密度，复用 ds 令牌与系统面板/表格类） ===== */
+        .dash { display: flex; flex-direction: column; gap: 16px; }
+        .dash-section { display: flex; flex-direction: column; gap: 12px; }
+        .section-label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: var(--ds-fs-sm); font-weight: 620; color: var(--ds-text); }
+        .section-label .section-sub { font-size: var(--ds-fs-xs); font-weight: 400; color: var(--ds-text-3); }
+
+        .dash-top { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+        .dash-top-r { font-size: var(--ds-fs-xs); color: var(--ds-text-3); }
+
+        /* 轮播横幅：原来固定 360px，宽屏下 16:9 的校园图被 cover 裁掉上下近三分之一，改为随窗口高度自适应 */
+        .banner { position: relative; height: clamp(420px, 58vh, 640px); border-radius: var(--ds-r-3); overflow: hidden; background: var(--ds-bg-elev-2); border: 1px solid var(--ds-line); }
+        .banner-track { position: absolute; inset: 0; }
+        .banner-slide { position: absolute; inset: 0; opacity: 0; transition: opacity .5s ease; display: flex; align-items: center; justify-content: center; }
+        .banner-slide.active { opacity: 1; }
+        .banner-slide img { width: 100%; height: 100%; object-fit: cover; object-position: center center; }
+        .banner-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: var(--ds-r-2); border: 1px solid var(--ds-line-2); background: color-mix(in srgb, var(--ds-bg-sunken) 70%, transparent); color: var(--ds-text); font-size: 18px; line-height: 1; cursor: pointer; z-index: 3; }
+        .banner-arrow:hover { background: var(--ds-bg-active); }
+        .banner-arrow.prev { left: 10px; }
+        .banner-arrow.next { right: 10px; }
+        .banner-dots { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 3; }
+        .banner-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-line-2); cursor: pointer; }
+        .banner-dot.active { background: var(--ds-accent); }
+        .banner-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ds-text-3); font-size: var(--ds-fs-sm); text-align: center; padding: 20px; }
+
+        /* KPI 卡（对齐系统 stat-card 密度） */
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+        .kpi-card { background: var(--ds-bg-elev-1); border: 1px solid var(--ds-line); border-radius: var(--ds-r-3); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .kpi-label { font-size: var(--ds-fs-xs); color: var(--ds-text-3); }
+        .kpi-value { font-size: var(--ds-fs-xl); font-weight: 650; color: var(--ds-text); font-variant-numeric: tabular-nums; line-height: 1.2; }
+        .kpi-sub { font-size: var(--ds-fs-xs); color: var(--ds-text-3); }
+        .kpi-card.accent .kpi-value { color: var(--ds-accent); }
+
+        /* 栅格：列宽按比例，高度随内容（不拉伸等高） */
+        .dash-main { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; align-items: stretch; }
+        .dash-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+        .dash-col > .panel { flex: 1; }
+        .chart { width: 100%; height: 180px; }
+        .chart.tall { min-height: 240px; }
+        .dash-grade .panel { display: flex; flex-direction: column; min-width: 0; }
+        .dash-grade .panel-head { flex: 0 0 auto; }
+        .dash-grade .chart { flex: 1 1 auto; height: auto; }
+
+        /* 系统数据表数字列右对齐 */
+        .data-table td.num, .data-table th.num { text-align: right; }
+        .data-table td.muted { color: var(--ds-text-3); }
+
+        .todo-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ds-line); }
+        .todo-item:last-child { border-bottom: 0; }
+        .todo-count { min-width: 34px; height: 24px; border-radius: var(--ds-r-1); display: flex; align-items: center; justify-content: center; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--ds-bg-elev-3); color: var(--ds-text); }
+        .todo-count.warn { background: color-mix(in srgb, var(--ds-warn) 18%, var(--ds-bg-elev-3)); color: var(--ds-warn); }
+        .todo-count.danger { background: color-mix(in srgb, var(--ds-danger) 18%, var(--ds-bg-elev-3)); color: var(--ds-danger); }
+        .todo-meta { flex: 1; min-width: 0; }
+        .todo-name { font-size: var(--ds-fs-sm); color: var(--ds-text); }
+        .todo-desc { font-size: var(--ds-fs-xs); color: var(--ds-text-3); }
+        .todo-go { font-size: var(--ds-fs-xs); color: var(--ds-accent); text-decoration: none; white-space: nowrap; }
+        .todo-go:hover { color: var(--ds-accent); }
+        .todo-empty { color: var(--ds-text-3); font-size: var(--ds-fs-sm); padding: 10px 0; }
+
+        .feed-item { padding: 7px 0; border-bottom: 1px solid var(--ds-line); font-size: var(--ds-fs-sm); }
+        .feed-item:last-child { border-bottom: 0; }
+        .feed-date { color: var(--ds-text-3); font-size: var(--ds-fs-xs); margin-right: 8px; }
+        .feed-tag { display: inline-block; min-width: 52px; margin-right: 8px; font-size: var(--ds-fs-xs); color: var(--ds-info); }
+
+        .dash-composition { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; }
+        .dash-grade { grid-template-columns: 5fr 7fr; }
+        .dash-staff { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dist-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+        .room-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .room-cell { background: var(--ds-bg-elev-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-2); padding: 10px 12px; }
+        .room-title { font-size: var(--ds-fs-sm); font-weight: 600; color: var(--ds-text); margin-bottom: 6px; }
+        .room-line { font-size: var(--ds-fs-xs); color: var(--ds-text-2); display: flex; justify-content: space-between; padding: 2px 0; }
+        .room-line b { color: var(--ds-text); font-variant-numeric: tabular-nums; }
+        .stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+        .sm-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+        .sm-cell { background: var(--ds-bg-elev-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-2); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .sm-cell .lbl { font-size: var(--ds-fs-xs); color: var(--ds-text-2); white-space: nowrap; }
+        .sm-cell .val { font-size: var(--ds-fs-sm); font-weight: 700; color: var(--ds-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .sm-cell .val.pos { color: var(--ds-ok); }
+        .sm-cell .val.neg { color: var(--ds-danger); }
+        .asset-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+        .asset-cell { background: var(--ds-bg-elev-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-2); padding: 10px 12px; }
+
+        /* 构成汇总条 */
+        .dist-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--ds-line); }
+        .dist-row:last-child { border-bottom: 0; }
+        .dist-name { flex: 0 0 60px; font-size: var(--ds-fs-sm); color: var(--ds-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dist-track { flex: 1; min-width: 40px; height: 8px; border-radius: var(--ds-r-1); background: var(--ds-bg-elev-3); overflow: hidden; }
+        .dist-fill { height: 100%; border-radius: var(--ds-r-1); background: var(--ds-accent); }
+        .dist-num { flex: 0 0 auto; white-space: nowrap; text-align: right; font-size: var(--ds-fs-xs); color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+        .dist-empty { color: var(--ds-text-3); font-size: var(--ds-fs-sm); padding: 10px 0; }
+
+        @media (max-width: 1400px) {
+            .dist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 1200px) {
+            .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+            .room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .sm-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+            .asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .dash-main, .dash-composition, .dist-grid, .dash-staff { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 768px) {
+            .room-grid, .stat-grid { grid-template-columns: 1fr; }
+            .sm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .asset-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/lib/echarts.min.js"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+
+<script>
+    SJ.onReady(function () {
+        if (!SJ.Auth.guard()) return;
+        var $content = Layout.render('dashboard', { title: '系统首页', breadcrumb: '系统首页 / 首页' });
+
+        /* ==================== 数据读取（口径与原首页一致） ==================== */
+        var currentTerm = SJ.Utils.getCurrentTerm();
+        var grades   = SJ.Dao.listByTerm(SJ.KEYS.GRADES, currentTerm);
+        var classes  = SJ.Dao.listByTerm(SJ.KEYS.CLASSES, currentTerm);
+        var allStudents = SJ.Dao.listByTerm(SJ.KEYS.STUDENTS, currentTerm);
+        var students = allStudents.filter(function (s) { return !s.dropout; });
+        var _activeStuIds = {};
+        students.forEach(function (s) { _activeStuIds[s.id] = true; });
+        var teachers = SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm).filter(function (t) { return !t.resign; });
+
+        var allScores = SJ.Dao.list(SJ.KEYS.SCORES) || [];
+        var termScores = allScores.filter(function (sc) {
+            return (sc.term || '') === currentTerm && _activeStuIds[sc.studentId];
+        });
+        var termExamSet = {}, termStuSet = {}, termScoreSum = 0;
+        termScores.forEach(function (sc) {
+            termExamSet[sc.examName || sc.examType || '未命名'] = true;
+            termStuSet[sc.studentId] = true;
+            termScoreSum += (parseFloat(sc.score) || 0);
+        });
+        var termExamCount = Object.keys(termExamSet).length;
+        var termStuCount = Object.keys(termStuSet).length;
+        var termScoreCount = termScores.length;
+        var termAvg = termScoreCount > 0 ? (termScoreSum / termScoreCount).toFixed(1) : '0.0';
+
+        /* 考试平均分走势：按 考试名+日期 分组，按考试日期升序排列 */
+        var examMap = {}, examOrder = [];
+        termScores.forEach(function (sc) {
+            var en = sc.examName || sc.examType || '未命名';
+            var ed = sc.examDate || '';
+            var key = en + '|' + ed;
+            if (!examMap[key]) { examMap[key] = { name: en, date: ed, sum: 0, cnt: 0 }; examOrder.push(examMap[key]); }
+            examMap[key].sum += (parseFloat(sc.score) || 0);
+            examMap[key].cnt += 1;
+        });
+        examOrder.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+        var examTrend = examOrder.filter(function (e) { return e.cnt > 0; }).map(function (e) {
+            return { name: e.name, date: e.date, avg: Math.round(e.sum / e.cnt * 10) / 10, cnt: e.cnt };
+        });
+
+        var maleCount = students.filter(function (s) { return s.gender === '男'; }).length;
+        var femaleCount = students.filter(function (s) { return s.gender === '女'; }).length;
+
+        var activeClassIds = {};
+        students.forEach(function (s) { if (s.classId) activeClassIds[s.classId] = true; });
+        var activeClassCount = Object.keys(activeClassIds).length;
+        var activeGradeIds = {};
+        students.forEach(function (s) { if (s.gradeId) activeGradeIds[s.gradeId] = true; });
+        var activeGradeCount = Object.keys(activeGradeIds).length;
+
+        var stuStats = SJ.Utils.computeStudentRosterStats(students);
+
+        // 共招收（含退学）与退学统计，不计入在校口径
+        var allMaleCount = allStudents.filter(function (s) { return s.gender === '男'; }).length;
+        var allFemaleCount = allStudents.filter(function (s) { return s.gender === '女'; }).length;
+        var dropoutStats = { total: 0, male: 0, female: 0 };
+        allStudents.forEach(function (s) {
+            if (s.dropout) { dropoutStats.total++; if (s.gender === '男') dropoutStats.male++; else if (s.gender === '女') dropoutStats.female++; }
+        });
+
+        function isLogisticsTeacher(t) { return !SJ.Utils.isTeachingStaff(t); }
+        var teacherOnlyStats = { total: 0, male: 0, female: 0 };
+        var logisticsCount = 0;
+        teachers.forEach(function (t) {
+            if (isLogisticsTeacher(t)) { logisticsCount++; return; }
+            teacherOnlyStats.total++;
+            if (t.gender === '男') teacherOnlyStats.male++;
+            else if (t.gender === '女') teacherOnlyStats.female++;
+        });
+
+        // 教职工按职务分组（支持逗号分隔多职务 / 数组）
+        var teacherByPos = {};
+        teachers.forEach(function (t) {
+            var posRaw = t.position || '未分配';
+            var posList = [];
+            if (Array.isArray(posRaw)) posList = posRaw.map(function (p) { return (p && p.name) || p; });
+            else if (typeof posRaw === 'string') posList = posRaw.split(/[,，、\s]+/).filter(Boolean);
+            if (posList.length === 0) posList = ['未分配'];
+            posList.forEach(function (p) {
+                if (!teacherByPos[p]) teacherByPos[p] = { total: 0, male: 0, female: 0 };
+                teacherByPos[p].total++;
+                if (t.gender === '男') teacherByPos[p].male++;
+                else if (t.gender === '女') teacherByPos[p].female++;
+            });
+        });
+        var posPriority = { '校长': 0, '副校长': 1, '缅文总管': 2, '教务主任': 3, '政教主任': 4, '总务主任': 5, '教研主任': 6, '年级组长': 7, '教研组长': 8, '班主任': 9, '副班主任': 10, '中文老师': 11, '缅文老师': 12, '佤文老师': 13, '音乐老师': 14, '语文老师': 15, '超市营业员': 88, '厨房管理员': 89, '厨房工': 90 };
+        var teacherPosKeys = Object.keys(teacherByPos).sort(function (a, b) {
+            var pa = posPriority[a] !== undefined ? posPriority[a] : 100;
+            var pb = posPriority[b] !== undefined ? posPriority[b] : 100;
+            return pa !== pb ? pa - pb : a.localeCompare(b);
+        });
+
+        // 教职工学历分组
+        var EDU_LEVELS = ['小学', '初中', '高中', '大专', '本科', '大学', '硕士', '博士', '其他'];
+        var eduByLevel = {};
+        EDU_LEVELS.forEach(function (lv) { eduByLevel[lv] = { total: 0, male: 0, female: 0 }; });
+        teachers.forEach(function (t) {
+            var lv = t.education || '其他';
+            if (!eduByLevel[lv]) lv = '其他';
+            var g = eduByLevel[lv]; g.total++;
+            if (t.gender === '男') g.male++; else if (t.gender === '女') g.female++;
+        });
+
+        var feeGroups = [
+            { name: '董事长家',     keys: ['chairman'] },
+            { name: '佤邦户籍',     keys: ['foreign', 'dayForeign'] },
+            { name: '外地户籍',     keys: ['nonStaff', 'dayNonStaff'] },
+            { name: '普通职工子女', keys: ['staff', 'dayStaff'] },
+            { name: '普通胶农子女', keys: ['rubber', 'dayRubber'] },
+            { name: '优等职工子女', keys: ['staffExcellent', 'dayStaffExcellent'] },
+            { name: '优等胶农子女', keys: ['rubberExcellent', 'dayRubberExcellent'] }
+        ];
+        var boarderStat = { total: 0, male: 0, female: 0 };
+        var dayStat = { total: 0, male: 0, female: 0 };
+        feeGroups.forEach(function (grp) {
+            grp.keys.forEach(function (key) {
+                var g = stuStats.feeTypes[key] || { total: 0, male: 0, female: 0 };
+                var stat = (key.indexOf('day') === 0) ? dayStat : boarderStat;
+                stat.total += g.total; stat.male += g.male; stat.female += g.female;
+            });
+        });
+
+        function money(n) { return '￥' + (Math.round((n || 0) * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+        function rate(a, b) { return b > 0 ? Math.round(a / b * 100) + '%' : '—'; }
+
+        // 学杂费（口径与 fee-management.html 底部统计一致）
+        var FEE_ITEM_KEYS = ['jiaobao', 'xuefei', 'jiedu', 'jiaocai', 'xueza', 'xiaofu', 'tushu', 'zhuxiao'];
+        var feeRecs = SJ.Dao.list(SJ.KEYS.FEES) || [];
+        var feeByStu = {};
+        feeRecs.forEach(function (f) { if ((f.term || '') === currentTerm) feeByStu[f.studentId] = f; });
+        var feeRecv = 0, feePaid = 0, feeDue = 0, feeDueStu = 0;
+        allStudents.forEach(function (s) {
+            var rec = feeByStu[s.id];
+            if (!rec || !rec.items) return;
+            var r = 0, p = 0;
+            FEE_ITEM_KEYS.forEach(function (k) {
+                var v = rec.items[k]; if (!v) return;
+                r += (parseFloat(v.amount) || 0); p += (parseFloat(v.paid) || 0);
+            });
+            r = Math.round(r * 100) / 100; p = Math.round(p * 100) / 100;
+            feeRecv += r; feePaid += p;
+            var d = Math.round((r - p) * 100) / 100;
+            if (d > 0) { feeDue += d; feeDueStu++; }
+        });
+
+        // 伙食费（口径与 meal-fee-management.html 行合计一致）
+        var MEAL_STD_DEFAULT = {
+            chairman: { amount: 0, half: 0 }, foreign: { amount: 300, half: 150 }, dayForeign: { amount: 150, half: 75 },
+            nonStaff: { amount: 300, half: 150 }, dayNonStaff: { amount: 150, half: 75 }, staff: { amount: 100, half: 50 },
+            dayStaff: { amount: 50, half: 25 }, rubber: { amount: 100, half: 50 }, dayRubber: { amount: 50, half: 25 },
+            staffExcellent: { amount: 0, half: 0 }, dayStaffExcellent: { amount: 0, half: 0 },
+            rubberExcellent: { amount: 0, half: 0 }, dayRubberExcellent: { amount: 0, half: 0 },
+            dayNoMeal: { amount: 0, half: 0 }, unknown: { amount: null, half: null }
+        };
+        var mealStdAll = {};
+        try { mealStdAll = JSON.parse(localStorage.getItem(SJ.KEYS.MEAL_FEE_STD) || '{}') || {}; } catch (e) { mealStdAll = {}; }
+        var _mealStdKeys = Object.keys(mealStdAll);
+        var _mealStdFlat = _mealStdKeys.length > 0 && _mealStdKeys.some(function (k) { return !/^\d{4}-\d{4}(?:学年(?:度)?)?第[一二]学期$/.test(k); });
+        var mealStdSaved = _mealStdFlat ? mealStdAll : (mealStdAll[currentTerm] || {});
+        function mealStdOf(k) {
+            var d = MEAL_STD_DEFAULT[k] || { amount: null, half: null };
+            var s = mealStdSaved[k];
+            return { amount: (s && typeof s.amount === 'number') ? s.amount : d.amount, half: (s && typeof s.half === 'number') ? s.half : d.half };
+        }
+        var mealMonths = (currentTerm && currentTerm.indexOf('第一学期') >= 0) ? [9, 10, 11, 12, 1] : [3, 4, 5, 6, 7];
+        var mealLastMonth = mealMonths[mealMonths.length - 1];
+        var mealCatOverrides = {};
+        try { var _allCats = JSON.parse(localStorage.getItem(SJ.KEYS.MEAL_FEE_CATS) || '{}') || {}; mealCatOverrides = _allCats[currentTerm] || {}; } catch (e) { mealCatOverrides = {}; }
+        function mealExpected(catKey, m) {
+            if (catKey === 'unknown') return 0;
+            var st = mealStdOf(catKey);
+            if (st.amount === null || st.amount === undefined) return 0;
+            var v = (parseInt(m, 10) === mealLastMonth) ? st.half : st.amount;
+            return Math.round((v || 0) * 100) / 100;
+        }
+        function mealTermYearOf(m) {
+            var mm = /^(\d+)-(\d+)第([一二])学期$/.exec(currentTerm || '');
+            if (!mm) return new Date().getFullYear();
+            var y1 = parseInt(mm[1], 10), y2 = parseInt(mm[2], 10);
+            return (mm[3] === '一') ? (parseInt(m, 10) === 1 ? y2 : y1) : y2;
+        }
+        function parseYMD(s) { var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(s || '').replace(/^\s+|\s+$/g, '')); return m ? { y: parseInt(m[1], 10), mo: parseInt(m[2], 10), d: parseInt(m[3], 10) } : null; }
+        function mealDropoutIdx(s) {
+            if (!s.dropout || !s.dropoutDate) return -1;
+            var dt = parseYMD(s.dropoutDate); if (!dt) return -1;
+            for (var i = 0; i < mealMonths.length; i++) { if (mealTermYearOf(mealMonths[i]) === dt.y && mealMonths[i] === dt.mo) return i; }
+            return -2;
+        }
+        var mealRecs = SJ.Dao.list(SJ.KEYS.MEAL_FEES) || [];
+        var mealRecMap = {};
+        mealRecs.forEach(function (r) { if ((r.term || '') === currentTerm) mealRecMap[r.studentId + '#' + String(r.month)] = r; });
+        var mealRecv = 0, mealPaid = 0, mealDue = 0, mealDueStu = 0;
+        allStudents.forEach(function (s) {
+            var catKey = mealCatOverrides[s.id] || 'unknown';
+            var di = mealDropoutIdx(s);
+            var ms = (di === -1 || di === -2) ? mealMonths : mealMonths.slice(0, di + 1);
+            var rTotal = 0, pTotal = 0;
+            ms.forEach(function (m) {
+                var rec = mealRecMap[s.id + '#' + String(m)]; var amt, paid;
+                if (rec) { amt = parseFloat(rec.amount) || 0; paid = parseFloat(rec.paidAmount) || 0; }
+                else { amt = s.dropout ? 0 : mealExpected(catKey, m); paid = 0; }
+                rTotal += amt; pTotal += paid;
+            });
+            mealRecv += rTotal; mealPaid += pTotal;
+            var d = Math.round((rTotal - pTotal) * 100) / 100;
+            if (d > 0.005) { mealDue += d; mealDueStu++; }
+        });
+
+        // 宿舍（口径与 dormitory.html 统计条一致）
+        var DORM_STAY_KEY = 'sj_dorm_stay_v1';
+        var DORM_CFG_KEY = 'sj_dorm_room_cfg_v1';
+        function dormRoomKey(b, r) { return b + '||' + r; }
+        var dormDropoutIds = {};
+        allStudents.forEach(function (s) { if (s.dropout) dormDropoutIds[s.id] = 1; });
+        var dormStays = (SJ.Dao.list(DORM_STAY_KEY) || []).filter(function (x) {
+            return x.term === currentTerm && !(x.studentId && dormDropoutIds[x.studentId]);
+        });
+        var dormCfgs = (SJ.Dao.list(DORM_CFG_KEY) || []).filter(function (x) { return x.term === currentTerm; });
+        var dormArranged = dormStays.filter(function (x) { return x.roomNo; });
+        var dormInSeen = {};
+        dormArranged.forEach(function (x) { dormInSeen[x.studentId || x.id] = 1; });
+        var dormInCount = Object.keys(dormInSeen).length;
+        var dormCapMap = {}, dormBedOcc = {};
+        dormCfgs.forEach(function (r) { var c = parseInt(r.capacity, 10); if (c >= 1) dormCapMap[dormRoomKey(r.building, r.roomNo)] = c; });
+        dormArranged.forEach(function (r) {
+            var k = dormRoomKey(r.building, r.roomNo); var n = parseInt(r.bedNo, 10);
+            if (!(n >= 1) || (dormCapMap[k] && n > dormCapMap[k])) return;
+            var beds = dormBedOcc[k] || (dormBedOcc[k] = {}); beds[n] = 1;
+        });
+        var dormTotalBeds = 0, dormEmptyBeds = 0;
+        Object.keys(dormCapMap).forEach(function (k) {
+            var occ = dormBedOcc[k] ? Object.keys(dormBedOcc[k]).length : 0;
+            dormTotalBeds += dormCapMap[k]; dormEmptyBeds += Math.max(dormCapMap[k] - occ, 0);
+        });
+        var dormCoSleep = 0;
+        Object.keys(dormCapMap).forEach(function (k) {
+            var seen = {}, beds = {}, validHeads = 0;
+            dormArranged.forEach(function (r) {
+                if (dormRoomKey(r.building, r.roomNo) !== k) return;
+                var sid = r.studentId || r.id; if (seen[sid]) return; seen[sid] = 1;
+                var n = parseInt(r.bedNo, 10); if (!(n >= 1) || n > dormCapMap[k]) return;
+                validHeads++; beds[n] = 1;
+            });
+            dormCoSleep += Math.max(validHeads - Object.keys(beds).length, 0);
+        });
+        var dormInStuIds = {};
+        dormArranged.forEach(function (r) { if (r.studentId) dormInStuIds[r.studentId] = 1; });
+        var dormPending = 0;
+        students.forEach(function (s) {
+            var b = (s.boarder === null || s.boarder === undefined) ? '' : String(s.boarder);
+            var isB = (b === '1' || b === '4' || s.liveInSchool === '1' || String(s.remark || '').indexOf('住校') >= 0);
+            if (isB && !dormInStuIds[s.id]) dormPending++;
+        });
+
+        // 待批改任务
+        var gradingRecs = (SJ.Dao.list(SJ.KEYS.GRADING_TASKS) || []).filter(function (g) { return !g.term || g.term === currentTerm; });
+        var gradingTodo = gradingRecs.filter(function (g) { return g.status !== '已完成'; }).length;
+
+        // ===== 教务扩展：授课课程 / 已排课节 / 监考 / 校卡 =====
+        var coursesTerm = (SJ.Dao.list(SJ.KEYS.COURSES) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var timetableTerm = (SJ.Dao.list(SJ.KEYS.SCHEDULE_TIMETABLE) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var invigTerm = (SJ.Dao.list(SJ.KEYS.INVIGILATION) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var cardsTerm = (SJ.Dao.list(SJ.KEYS.CARDS) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+
+        // ===== 政教扩展：德育记录 / 违纪处置 =====
+        var moralTerm = (SJ.Dao.list(SJ.KEYS.MORAL_RECORDS) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var disciplTerm = (SJ.Dao.list(SJ.KEYS.DISCIPLINE_HANDLINGS) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+
+        // ===== 财务扩展：工资 / 全校收支 =====
+        var payrollTerm = (SJ.Dao.list(SJ.KEYS.PAYROLL) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var payrollNet = 0;
+        payrollTerm.forEach(function (r) { payrollNet += parseFloat(r.netPay != null ? r.netPay : r.amount) || 0; });
+        var finTerm = (SJ.Dao.list(SJ.KEYS.FIN_LEDGER) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var finIn = 0, finOut = 0;
+        finTerm.forEach(function (r) { var a = parseFloat(r.amount) || 0; if (r.kind === 'income') finIn += a; else finOut += a; });
+        var finBalance = Math.round((finIn - finOut) * 100) / 100;
+
+        // ===== 人事 / 考核 =====
+        var workCardsAll = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var attTerm = (SJ.Dao.list(SJ.KEYS.TEACHER_ATTENDANCE) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var attIds = {}; attTerm.forEach(function (r) { attIds[r.teacherId] = 1; });
+        var evalRoundTerm = (SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_ROUNDS) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var evalRecTerm = (SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || []).filter(function (x) { return !x.term || x.term === currentTerm; });
+        var evalIds = {}, evalScoreSum = 0, evalScoreN = 0;
+        evalRecTerm.forEach(function (r) {
+            evalIds[r.teacherId] = 1;
+            if (r.total != null && r.total !== '') { evalScoreSum += parseFloat(r.total) || 0; evalScoreN++; }
+        });
+        var evalAvg = evalScoreN > 0 ? (evalScoreSum / evalScoreN).toFixed(1) : '—';
+
+        // ===== 台账条目：兼容平铺数组 / {学期:[...]} / {学期:{items:[...]}}，跨学期合计 =====
+        function ledgerCount(key) {
+            try {
+                var o = SJ.Store.getJSON(key);
+                if (Array.isArray(o)) return o.length;
+                if (!o || typeof o !== 'object') return 0;
+                var n = 0;
+                Object.keys(o).forEach(function (t) {
+                    var a = o[t];
+                    if (Array.isArray(a)) n += a.length;
+                    else if (a && Array.isArray(a.items)) n += a.items.length;
+                });
+                return n;
+            } catch (e) { return 0; }
+        }
+        var libN = ledgerCount(SJ.KEYS.LIBRARY_BOOKS_V1), uniN = ledgerCount(SJ.KEYS.UNIFORM_ITEMS_V1);
+        var canteenN = ledgerCount(SJ.KEYS.CANTEEN_ASSETS_V1), schoolN = ledgerCount(SJ.KEYS.SCHOOL_ASSETS_V1);
+        var textbookN = ledgerCount(SJ.KEYS.TEXTBOOK_BOOKS_V1), officeN = ledgerCount(SJ.KEYS.OFFICE_ASSETS_V1);
+        var superN = ledgerCount(SJ.KEYS.SUPERMARKET_LEDGER), moralLedgerN = ledgerCount(SJ.KEYS.MORAL_LEDGER_V1);
+
+        // ===== 资产台账汇总（与各资产台账页顶部统计口径一致：种类 / 数量 / 价值 / 报废） =====
+        function ledgerList(key) {
+            try {
+                var o = SJ.Store.getJSON(key);
+                if (Array.isArray(o)) return o;
+                if (!o || typeof o !== 'object') return [];
+                var list = o[currentTerm] || o.all || [];
+                if (!Array.isArray(list)) list = [];
+                if (!list.length) { list = []; Object.keys(o).forEach(function (t) { if (Array.isArray(o[t])) list = list.concat(o[t]); }); }
+                return list;
+            } catch (e) { return []; }
+        }
+        function assetSum(list, scrapStatus) {
+            var qty = 0, value = 0, scrap = 0;
+            (list || []).forEach(function (it) {
+                if (!it) return;
+                qty += (it.qty || 0);
+                value += (it.qty || 0) * (it.unitPrice || 0);
+                if (scrapStatus && it.status === scrapStatus) scrap++;
+            });
+            return { kinds: list.length, qty: qty, value: Math.round(value * 100) / 100, scrap: scrap };
+        }
+        var assetLedgers = [
+            { name: '图书台账', key: SJ.KEYS.LIBRARY_BOOKS_V1, scrap: '已注销', unit: '册' },
+            { name: '校服台账', key: SJ.KEYS.UNIFORM_ITEMS_V1, scrap: '报废', unit: '套' },
+            { name: '食堂资产', key: SJ.KEYS.CANTEEN_ASSETS_V1, scrap: '已报废', unit: '件' },
+            { name: '校产台账', key: SJ.KEYS.SCHOOL_ASSETS_V1, scrap: '已报废', unit: '件' },
+            { name: '办公室资产', key: SJ.KEYS.OFFICE_ASSETS_V1, scrap: '已报废', unit: '件' },
+            { name: '教材台账', key: SJ.KEYS.TEXTBOOK_BOOKS_V1, scrap: null, unit: '册' },
+            { name: '政教物资', key: SJ.KEYS.MORAL_LEDGER_V1, scrap: '已报废', unit: '件' },
+            { name: '财务资产', key: SJ.KEYS.FIN_LEDGER_V1, scrap: '已报废', unit: '件' }
+        ];
+        assetLedgers.forEach(function (a) { a.sum = assetSum(ledgerList(a.key), a.scrap); });
+
+        // ===== 超市台账综合口径汇总（与超市台账页综合视图一致） =====
+        function smBatchCount(purchase, months) {
+            var n = 5;
+            Object.keys(purchase || {}).forEach(function (k) { var x = parseInt(k, 10); if (!isNaN(x) && x > n) n = x; });
+            Object.keys(months || {}).forEach(function (k) { var x = parseInt(k, 10); if (!isNaN(x) && x > n) n = x; });
+            return n;
+        }
+        function smMonthEntry(item, m) { return ((item.months || {})[m]) || {}; }
+        function smHasMonthlyFlow(item) {
+            if (!item.months) return false;
+            for (var k in item.months) { var e = item.months[k]; if (e && (e.sale !== undefined || e.counted !== undefined || e.carry !== undefined)) return true; }
+            return false;
+        }
+        function smMonthState(item, m) {
+            var purchase = item.purchase || {}, carry = item.prevStock || 0;
+            var state = { sale: 0, remaining: carry };
+            for (var k = 1; k <= m; k++) {
+                var inQty = (purchase[k] || {}).qty || 0, e = smMonthEntry(item, k);
+                var exp = e.expired || 0, dam = e.damaged || 0, carryIn = carry;
+                if (typeof e.carry === 'number' && !isNaN(e.carry)) carryIn = e.carry;
+                var sale;
+                if (typeof e.counted === 'number' && !isNaN(e.counted)) { sale = carryIn + inQty - e.counted - exp - dam; if (sale < 0) sale = 0; }
+                else sale = e.sale || 0;
+                var rem = carryIn + inQty - sale - exp - dam; if (rem < 0) rem = 0;
+                state = { sale: sale, remaining: rem }; carry = rem;
+            }
+            return state;
+        }
+        function smEffExpired(item) {
+            if (item.months) { var has = false, s = 0; for (var k in item.months) { if (item.months[k] && item.months[k].expired !== undefined) { has = true; s += item.months[k].expired || 0; } } if (has) return s; }
+            return item.expiredQty || 0;
+        }
+        function smEffDamaged(item) {
+            if (item.months) { var has = false, s = 0; for (var k in item.months) { if (item.months[k] && item.months[k].damaged !== undefined) { has = true; s += item.months[k].damaged || 0; } } if (has) return s; }
+            return item.damagedQty || 0;
+        }
+        function smTotalQty(item) {
+            var p = item.purchase || {}, t = 0;
+            Object.keys(p).forEach(function (k) { t += p[k].qty || 0; });
+            return (item.prevStock || 0) + t;
+        }
+        function smRemaining(item) {
+            var bc = smBatchCount(item.purchase, item.months);
+            if (smHasMonthlyFlow(item)) return smMonthState(item, bc).remaining;
+            if (typeof item.countedRemaining === 'number' && !isNaN(item.countedRemaining)) return item.countedRemaining;
+            var r = smTotalQty(item) - (item.saleQty || 0) - smEffExpired(item) - smEffDamaged(item);
+            return r >= 0 ? r : 0;
+        }
+        function smSaleQty(item) {
+            if (smHasMonthlyFlow(item)) { var bc = smBatchCount(item.purchase, item.months), s = 0; for (var m = 1; m <= bc; m++) s += smMonthState(item, m).sale; return s >= 0 ? s : 0; }
+            var q = smTotalQty(item) - smRemaining(item) - smEffExpired(item) - smEffDamaged(item);
+            return q >= 0 ? q : 0;
+        }
+        function smCostTotal(item) {
+            var p = item.purchase || {}, t = 0, tq = 0, hasTotal = false;
+            Object.keys(p).forEach(function (k) {
+                if (p[k].total != null) { t += p[k].total; hasTotal = true; }
+                else t += (p[k].qty || 0) * (p[k].price || 0);
+                tq += p[k].qty || 0;
+            });
+            if (hasTotal && t > 0) return Math.round(t * 100) / 100;
+            if (item.costTotal != null && item.costTotal > 0) return item.costTotal;
+            if (item.costPrice != null && item.costPrice > 0 && tq > 0) return Math.round(item.costPrice * tq * 100) / 100;
+            return Math.round(t * 100) / 100;
+        }
+        var smAll = SJ.Store.getJSON(SJ.KEYS.SUPERMARKET_LEDGER) || {};
+        var smList = Array.isArray(smAll) ? smAll : (smAll[currentTerm] || smAll.all || []);
+        if (!Array.isArray(smList)) { smList = []; Object.keys(smAll).forEach(function (t) { if (Array.isArray(smAll[t])) smList = smList.concat(smAll[t]); }); }
+        var smSum = { kinds: smList.length, qty: 0, saleQty: 0, saleAmt: 0, remQty: 0, invAmt: 0, cost: 0, lost: 0 };
+        smList.forEach(function (it) {
+            if (!it) return;
+            var price = it.salePrice || 0, rQty = smRemaining(it), sq = smSaleQty(it);
+            smSum.qty += smTotalQty(it);
+            smSum.saleQty += sq;
+            smSum.saleAmt += Math.round(sq * price * 100) / 100;
+            smSum.remQty += rQty;
+            smSum.invAmt += Math.round(rQty * price * 100) / 100;
+            smSum.cost += smCostTotal(it);
+            smSum.lost += Math.round((smEffExpired(it) + smEffDamaged(it)) * price * 100) / 100;
+        });
+        smSum.saleAmt = Math.round(smSum.saleAmt * 100) / 100;
+        smSum.invAmt = Math.round(smSum.invAmt * 100) / 100;
+        smSum.cost = Math.round(smSum.cost * 100) / 100;
+        smSum.lost = Math.round(smSum.lost * 100) / 100;
+        smSum.profit = Math.round((smSum.saleAmt - smSum.cost - smSum.lost) * 100) / 100;
+
+        // 近期异动
+        var stuMoves = (SJ.Dao.list(SJ.KEYS.STUDENT_MOVEMENTS) || []).filter(function (m) { return !m.term || m.term === currentTerm; });
+        var dormMoves = (SJ.Dao.list(SJ.KEYS.DORM_MOVEMENTS) || []).filter(function (m) { return !m.term || m.term === currentTerm; });
+        var studentsMap = {}; students.forEach(function (s) { studentsMap[s.id] = s; });
+
+        // 班级 / 学科
+        var gradeNameById = {}; grades.forEach(function (g) { gradeNameById[g.id] = g.name; });
+        var activeClasses = classes.filter(function (c) { return students.some(function (s) { return s.classId === c.id; }); })
+            .sort(function (a, b) {
+                var ga = SJ.Utils.gradeOrderByName(gradeNameById[a.gradeId] || '');
+                var gb = SJ.Utils.gradeOrderByName(gradeNameById[b.gradeId] || '');
+                if (ga !== gb) return ga - gb;
+                return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN', { numeric: true });
+            });
+        var subjects = (SJ.Dao.list(SJ.KEYS.SUBJECTS) || []).filter(function (s) { return s.enabled !== false && !s.noExam; });
+
+        // 各年级分布（仅实际开办：有学生或有班级）
+        var gradeRowsData = grades.map(function (g) {
+            var classCnt = classes.filter(function (c) { return c.gradeId === g.id; }).length;
+            var stuCnt = students.filter(function (s) { return s.gradeId === g.id; }).length;
+            return { name: g.name, classCnt: classCnt, stuCnt: stuCnt, opened: stuCnt > 0 || classCnt > 0 };
+        });
+        var inactiveGradeNames = gradeRowsData.filter(function (g) { return !g.opened; }).map(function (g) { return g.name; });
+
+        // 各科成绩：参考人次 / 平均分 / 及格率（60 分及格）
+        var subjectStats = subjects.map(function (sb) {
+            var list = termScores.filter(function (sc) { return sc.subject === sb.name; });
+            var cnt = list.length;
+            var sum = list.reduce(function (a, sc) { return a + (parseFloat(sc.score) || 0); }, 0);
+            var pass = list.filter(function (sc) { return (parseFloat(sc.score) || 0) >= 60; }).length;
+            return { name: sb.name, cnt: cnt, avg: cnt > 0 ? Math.round(sum / cnt * 10) / 10 : 0, passRate: cnt > 0 ? Math.round(pass / cnt * 100) + '%' : '—' };
+        }).filter(function (x) { return x.cnt > 0; }).sort(function (a, b) { return b.avg - a.avg; });
+
+        /* ==================== 派生指标 ==================== */
+        var activeTotal = students.length;
+        var avgClassSize = activeClassCount > 0 ? Math.round(activeTotal / activeClassCount) : 0;
+        var teacherRatio = teacherOnlyStats.total > 0 ? (activeTotal / teacherOnlyStats.total).toFixed(1) : '—';
+        var feeRate = rate(feePaid, feeRecv);
+        var mealRate = rate(mealPaid, mealRecv);
+        var dormUseRate = rate(dormTotalBeds - dormEmptyBeds, dormTotalBeds);
+
+        // ===== 学生构成：民族 / 籍贯 / 住址 / 住宿 =====
+        var ETHNIC_ALIAS = { '汉族': '汉', '佤族': '佤' };
+        function normEthnic(v) { v = String(v || '').trim(); return ETHNIC_ALIAS[v] || (v || '未填'); }
+        function normNative(v) {
+            v = String(v || '').trim();
+            if (!v) return '未填';
+            // 优先识别具体邦 / 地区，保留分行显示，不压成笼统的「缅甸」
+            if (v.indexOf('果敢') >= 0) return '果敢';
+            if (v.indexOf('佤邦') >= 0) return '佤邦';
+            // 缅甸籍：去掉国家前缀，保留其余邦 / 地区名；仅写「缅甸」时归缅甸
+            if (v.indexOf('缅甸') >= 0) {
+                var rest = v.replace(/^缅甸\s*/, '').trim();
+                return rest ? rest : '缅甸';
+            }
+            return v;
+        }
+        var BOARDER_LABEL = { '1': '住校', '0': '走读', '2': '胶农', '3': '走读+胶农', '4': '住校+胶农' };
+        function groupBy(list, pick) {
+            var m = {};
+            list.forEach(function (s) { var k = pick(s); m[k] = (m[k] || 0) + 1; });
+            return Object.keys(m).map(function (k) { return { name: k, value: m[k] }; }).sort(function (a, b) { return b.value - a.value; });
+        }
+        var ethnicRows = groupBy(students, function (s) { return normEthnic(s.ethnicity); });
+        var nativeRows = groupBy(students, function (s) { return normNative(s.nativePlace); });
+        var addrAll = groupBy(students, function (s) { var a = String(s.address || '').trim(); return a || '未填'; });
+        var addrRows = addrAll.slice(0, 8);
+        var addrRest = addrAll.slice(8);
+        if (addrRest.length) { var restN = addrRest.reduce(function (a, r) { return a + r.value; }, 0); if (restN > 0) addrRows.push({ name: '其他', value: restN }); }
+        var boarderRows = groupBy(students, function (s) { return BOARDER_LABEL[String(s.boarder)] || '未填'; });
+
+        function esc(s) { return SJ.Utils.escape(s == null ? '' : s); }
+        function fmt(n) { return (n || 0).toLocaleString(); }
+
+        /* ==================== 页面骨架 ==================== */
+        $content.html(
+            '<div class="dash">' +
+                '<div class="dash-top">' +
+                    '<div class="dash-top-r" id="d-updated"></div>' +
+                '</div>' +
+                '<div class="banner" id="d-banner">' +
+                    '<div class="banner-track" id="d-banner-track"></div>' +
+                    '<button class="banner-arrow prev" id="d-banner-prev" aria-label="上一张">‹</button>' +
+                    '<button class="banner-arrow next" id="d-banner-next" aria-label="下一张">›</button>' +
+                    '<div class="banner-dots" id="d-banner-dots"></div>' +
+                    '<div class="banner-empty" id="d-banner-empty">暂无校园图片，放入「首页图片」文件夹后自动展示</div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">概览指标 <span class="section-sub">在校学籍 · 师资 · 班级 · 住宿 · 收缴</span></div>' +
+                    '<div class="kpi-grid" id="d-kpi"></div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">核心态势 <span class="section-sub">人员 · 教学 · 待办</span></div>' +
+                    '<div class="dash-main">' +
+                        '<section class="dash-col">' +
+                            '<div class="panel"><div class="panel-head"><span class="panel-title">人员结构</span></div><div id="chart-gender" class="chart"></div><div id="d-roster-table"></div></div>' +
+                        '</section>' +
+                        '<section class="dash-col">' +
+                            '<div class="panel"><div class="panel-head"><span class="panel-title">教学态势</span></div><div id="d-academic"></div><div id="chart-exam-trend" class="chart" style="height:160px;margin-bottom:12px"></div><div id="d-subject-table"></div></div>' +
+                        '</section>' +
+                        '<section class="dash-col">' +
+                            '<div class="panel"><div class="panel-head"><span class="panel-title">待办预警</span></div><div id="d-todo"></div></div>' +
+                            '<div class="panel"><div class="panel-head"><span class="panel-title">近期动态</span></div><div id="d-feed"></div></div>' +
+                        '</section>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">教务分布 <span class="section-sub">年级 · 班级</span></div>' +
+                    '<div class="dash-composition dash-grade">' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">各年级分布</span></div><div id="d-grade-table"></div></div>' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">各班级人数</span></div><div id="chart-class" class="chart tall"></div></div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">学生构成 <span class="section-sub">民族 · 籍贯 · 住址 · 住宿</span></div>' +
+                    '<div class="dist-grid">' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">民族构成</span></div><div id="d-ethnic"></div></div>' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">生源地（籍贯）</span></div><div id="d-native"></div></div>' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">家庭住址 Top 村寨</span></div><div id="d-address"></div></div>' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">住宿情况</span></div><div id="d-boarder"></div></div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">教职工构成 <span class="section-sub">职务 · 学历</span></div>' +
+                    '<div class="dash-composition dash-staff">' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">职务分布</span></div><div id="d-pos-table"></div></div>' +
+                        '<div class="panel"><div class="panel-head"><span class="panel-title">学历统计</span></div><div id="d-edu-table"></div></div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">后勤台账 <span class="section-sub">超市进销存 · 资产物资</span></div>' +
+                    '<div class="panel"><div class="panel-head"><span class="panel-title">超市台账</span></div><div class="sm-grid" id="d-supermarket"></div></div>' +
+                    '<div class="panel" style="margin-top:12px"><div class="panel-head"><span class="panel-title">资产物资台账</span></div><div class="asset-grid" id="d-assets"></div></div>' +
+                '</div>' +
+
+                '<div class="dash-section">' +
+                    '<div class="section-label">处室概览 <span class="section-sub">财务 · 政教 · 总务</span></div>' +
+                    '<div class="panel"><div class="panel-head"><span class="panel-title">处室概览</span></div><div class="room-grid" id="d-rooms"></div></div>' +
+                '</div>' +
+            '</div>'
+        );
+
+        var now = new Date();
+        $('#d-updated').text('更新于 ' + now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0'));
+
+        /* ==================== KPI ==================== */
+        // 名册类型分组（合计 / 男 / 女 / 住校 / 走读），同时供 KPI 卡片与类型表使用
+        var rosterRows = feeGroups.map(function (g) {
+            var total = 0, male = 0, female = 0, board = 0, day = 0;
+            g.keys.forEach(function (k) {
+                var x = stuStats.feeTypes[k] || { total: 0, male: 0, female: 0 };
+                total += x.total; male += x.male; female += x.female;
+                if (k.indexOf('day') === 0) day += x.total; else board += x.total;
+            });
+            return { name: g.name, total: total, male: male, female: female, board: board, day: day };
+        }).filter(function (r) { return r.total > 0; });
+
+        var kpis = [
+            { label: '共招收学生', value: fmt(allStudents.length), sub: '男 ' + allMaleCount + ' / 女 ' + allFemaleCount },
+            { label: '退学学生', value: fmt(dropoutStats.total), sub: '男 ' + dropoutStats.male + ' / 女 ' + dropoutStats.female },
+            { label: '在校学生', value: fmt(activeTotal), sub: '男 ' + maleCount + ' / 女 ' + femaleCount },
+            { label: '专任教师', value: fmt(teacherOnlyStats.total), sub: '教职工共 ' + teachers.length + ' 人（后勤 ' + logisticsCount + '）' },
+            { label: '班级数', value: fmt(activeClassCount), sub: '平均班额 ' + avgClassSize + ' 人' },
+            { label: '住校生', value: fmt(boarderStat.total), sub: '男 ' + boarderStat.male + ' / 女 ' + boarderStat.female },
+            { label: '走读生', value: fmt(dayStat.total), sub: '男 ' + dayStat.male + ' / 女 ' + dayStat.female },
+            { label: '师生比', value: teacherRatio, sub: '学生 / 专任教师', accent: true }
+        ].concat(rosterRows.map(function (r) {
+            return { label: r.name, value: fmt(r.total), sub: '男 ' + r.male + ' / 女 ' + r.female };
+        }));
+        $('#d-kpi').html(kpis.map(function (k) {
+            return '<div class="kpi-card' + (k.accent ? ' accent' : '') + '">' +
+                '<div class="kpi-label">' + esc(k.label) + '</div>' +
+                '<div class="kpi-value">' + k.value + '</div>' +
+                '<div class="kpi-sub">' + esc(k.sub) + '</div></div>';
+        }).join(''));
+
+        /* ==================== 教学态势 ==================== */
+        $('#d-academic').html(
+            '<div class="stat-grid" style="margin-bottom:12px">' +
+                '<div class="room-cell"><div class="room-line"><span>考试次数</span><b>' + termExamCount + '</b></div></div>' +
+                '<div class="room-cell"><div class="room-line"><span>参考学生</span><b>' + termStuCount + '</b></div></div>' +
+                '<div class="room-cell"><div class="room-line"><span>成绩记录</span><b>' + termScoreCount + '</b></div></div>' +
+                '<div class="room-cell"><div class="room-line"><span>学期平均分</span><b>' + termAvg + '</b></div></div>' +
+            '</div>'
+        );
+
+        /* ==================== 待办预警 ==================== */
+        var todos = [
+            { name: '学杂费欠费', desc: '尚未缴清学杂费的学生', count: feeDueStu, level: feeDueStu > 0 ? 'danger' : '', href: 'fee-management.html' },
+            { name: '伙食费欠缴', desc: '尚未缴清伙食费的学生', count: mealDueStu, level: mealDueStu > 0 ? 'warn' : '', href: 'meal-fee-management.html' },
+            { name: '待安排住校', desc: '登记住校但未分配宿舍', count: dormPending, level: dormPending > 0 ? 'warn' : '', href: 'dormitory.html' },
+            { name: '同床安排', desc: '需调整的同床住宿', count: dormCoSleep, level: dormCoSleep > 0 ? 'warn' : '', href: 'dormitory.html' },
+            { name: '待批改任务', desc: '未完成的阅卷 / 复核任务', count: gradingTodo, level: gradingTodo > 0 ? 'warn' : '', href: 'grading-management.html' }
+        ];
+        $('#d-todo').html(todos.map(function (t) {
+            if (!t.count) return '<div class="todo-item"><div class="todo-count">0</div><div class="todo-meta"><div class="todo-name">' + esc(t.name) + '</div><div class="todo-desc">' + esc(t.desc) + '</div></div></div>';
+            return '<a class="todo-item" href="' + t.href + '" style="text-decoration:none;color:inherit">' +
+                '<div class="todo-count ' + t.level + '">' + t.count + '</div>' +
+                '<div class="todo-meta"><div class="todo-name">' + esc(t.name) + '</div><div class="todo-desc">' + esc(t.desc) + '</div></div>' +
+                '<span class="todo-go">去处理 ›</span></a>';
+        }).join(''));
+
+        /* ==================== 近期动态 ==================== */
+        var feed = [];
+        stuMoves.forEach(function (m) {
+            var st = studentsMap[m.studentId];
+            feed.push({ date: m.date || '', tag: '学籍', text: (st ? (st.name || st.admissionNo || m.studentId) : m.studentId) + ' ' + (m.type || '') + (m.reason ? '：' + m.reason : '') });
+        });
+        dormMoves.forEach(function (m) {
+            var st = studentsMap[m.studentId];
+            feed.push({ date: m.date || '', tag: '住宿', text: (st ? (st.name || st.admissionNo || m.studentId) : m.studentId) + ' ' + (m.type || '') + (m.toRoom ? ' → ' + m.toRoom : '') });
+        });
+        feed.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+        var feedShow = feed.slice(0, 6);
+        $('#d-feed').html(feedShow.length ? feedShow.map(function (f) {
+            return '<div class="feed-item"><span class="feed-date">' + esc(f.date) + '</span><span class="feed-tag">' + esc(f.tag) + '</span><span>' + esc(f.text) + '</span></div>';
+        }).join('') : '<div class="todo-empty">本学期暂无学籍 / 住宿异动</div>');
+
+        /* ==================== 处室概览 ==================== */
+        var rooms = [
+            { title: '教务处', lines: [['授课课程', coursesTerm.length + ' 门次'], ['已排课节', timetableTerm.length + ' 节'], ['监考场次', invigTerm.length + ' 场'], ['待批改', gradingTodo + ' 项']] },
+            { title: '政教处', lines: [['德育记录', moralTerm.length + ' 条'], ['违纪处置', disciplTerm.length + ' 起'], ['政教台账', moralLedgerN + ' 条']] },
+            { title: '财务处', lines: [['学杂费已收', money(feePaid)], ['学杂费欠费', money(feeDue) + '（' + feeDueStu + ' 人）'], ['工资人数', payrollTerm.length + ' 人'], ['学期结余', money(finBalance)]] },
+            { title: '总务处', lines: [['床位', dormInCount + '/' + dormTotalBeds], ['超市商品', superN + ' 种'], ['食堂资产', canteenN + ' 项'], ['校产台账', schoolN + ' 项']] },
+            { title: '资产台账', lines: [['图书', libN + ' 种'], ['校服', uniN + ' 套'], ['教材', textbookN + ' 种'], ['办公室台账', officeN + ' 项']] },
+            { title: '办公室', lines: [['教职工', teachers.length + ' 人'], ['专任教师', teacherOnlyStats.total + ' 人'], ['工作证', workCardsAll.length + ' 本'], ['考勤登记', Object.keys(attIds).length + ' 人']] },
+            { title: '教师考核', lines: [['考核轮次', evalRoundTerm.length + ' 轮'], ['参评人数', Object.keys(evalIds).length + ' 人'], ['考核平均分', evalAvg]] }
+        ];
+        var smProfitCls = smSum.profit >= 0 ? 'pos' : 'neg';
+        var smCells = [
+            ['商品种类', smSum.kinds + ' 种', ''],
+            ['库存总数量', smSum.qty + ' 件', ''],
+            ['销售总数量', smSum.saleQty + ' 件', ''],
+            ['销售总金额', money(smSum.saleAmt), ''],
+            ['剩余库存', smSum.remQty + ' 件', ''],
+            ['库存估值', money(smSum.invAmt), ''],
+            ['总盈利', money(smSum.profit), smProfitCls]
+        ];
+        $('#d-supermarket').html(smCells.map(function (c) {
+            return '<div class="sm-cell"><span class="lbl">' + esc(c[0]) + '</span><b class="val ' + c[2] + '">' + esc(c[1]) + '</b></div>';
+        }).join(''));
+
+        $('#d-assets').html(assetLedgers.map(function (a) {
+            var s = a.sum;
+            var lines = [['种类', s.kinds + ' 种'], ['数量', s.qty + ' ' + a.unit], ['价值', money(s.value)]];
+            if (a.scrap) lines.push([a.scrap, s.scrap + ' 项']);
+            return '<div class="asset-cell"><div class="room-title">' + esc(a.name) + '</div>' +
+                lines.map(function (l) { return '<div class="room-line"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></div>'; }).join('') + '</div>';
+        }).join(''));
+
+        $('#d-rooms').html(rooms.map(function (r) {
+            return '<div class="room-cell"><div class="room-title">' + esc(r.title) + '</div>' +
+                r.lines.map(function (l) { return '<div class="room-line"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></div>'; }).join('') + '</div>';
+        }).join(''));
+
+        /* ==================== 学生构成汇总 ==================== */
+        function renderDist(id, rows, total) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            if (!rows.length) { el.innerHTML = '<div class="dist-empty">暂无数据</div>'; return; }
+            var max = rows[0].value || 1;
+            el.innerHTML = rows.map(function (r) {
+                var pct = total > 0 ? Math.round(r.value / total * 100) : 0;
+                var w = Math.min(100, Math.round(r.value / max * 100));
+                var isEmpty = r.name === '未填';
+                return '<div class="dist-row">' +
+                    '<div class="dist-name" title="' + esc(r.name) + '">' + esc(r.name) + '</div>' +
+                    '<div class="dist-track"><div class="dist-fill" style="width:' + w + '%;' + (isEmpty ? 'background:var(--ds-text-3);' : '') + '"></div></div>' +
+                    '<div class="dist-num">' + r.value + ' 人 · ' + pct + '%</div></div>';
+            }).join('');
+        }
+        renderDist('d-ethnic', ethnicRows, activeTotal);
+        renderDist('d-native', nativeRows, activeTotal);
+        renderDist('d-address', addrRows, activeTotal);
+        renderDist('d-boarder', boarderRows, activeTotal);
+
+        /* ==================== 各类数据表 ==================== */
+        function dTable(head, bodyHtml) {
+            var th = head.map(function (c, i) { return '<th class="' + (i > 0 ? 'num' : '') + '">' + esc(c) + '</th>'; }).join('');
+            return '<table class="data-table"><thead><tr>' + th + '</tr></thead><tbody>' + bodyHtml + '</tbody></table>';
+        }
+        function rowHtml(cells) {
+            return '<tr>' + cells.map(function (c, i) {
+                var v = typeof c === 'object' ? c.text : c;
+                var cls = typeof c === 'object' && c.muted ? ' class="muted"' : (i > 0 ? ' class="num"' : '');
+                return '<td' + cls + '>' + esc(v) + '</td>';
+            }).join('') + '</tr>';
+        }
+
+        // 学生名册类型（合计 / 男 / 女 / 住校 / 走读），复用概览指标已算好的 rosterRows
+        var rosterTableRows = rosterRows;
+        var unknownType = stuStats.feeTypes.unknown || { total: 0, male: 0, female: 0 };
+        var rosterBody = rosterTableRows.map(function (r) {
+            return rowHtml([r.name, r.total, r.male, r.female, r.board, r.day]);
+        }).join('');
+        if (unknownType.total > 0) rosterBody += rowHtml(['未分类', unknownType.total, unknownType.male, unknownType.female, 0, 0]);
+        if (!rosterBody) rosterBody = '<tr><td colspan="6" class="empty-tip">暂无名册类型数据</td></tr>';
+        $('#d-roster-table').html(dTable(['类型', '合计', '男', '女', '住校', '走读'], rosterBody));
+
+        // 各科成绩（参考人次 / 平均分 / 及格率）
+        var subjBody = subjectStats.map(function (s) {
+            return rowHtml([s.name, s.cnt, s.avg, s.passRate]);
+        }).join('');
+        if (!subjBody) subjBody = '<tr><td colspan="4" class="empty-tip">本学期暂无成绩记录</td></tr>';
+        $('#d-subject-table').html(dTable(['学科', '参考人次', '平均分', '及格率'], subjBody));
+
+        // 各年级分布
+        var gradeBody = gradeRowsData.filter(function (g) { return g.opened; }).map(function (g) {
+            return rowHtml([g.name, g.classCnt, g.stuCnt, '已开办']);
+        }).join('');
+        if (inactiveGradeNames.length) gradeBody += '<tr><td class="muted">未开办年级（' + inactiveGradeNames.length + '）</td><td class="num muted">—</td><td class="num muted">—</td><td class="muted">' + esc(inactiveGradeNames.join('、')) + '</td></tr>';
+        if (!gradeBody) gradeBody = '<tr><td colspan="4" class="empty-tip">暂无年级数据</td></tr>';
+        $('#d-grade-table').html(dTable(['年级', '班级数', '学生数', '状态'], gradeBody));
+
+        // 教职工职务分布
+        var posBody = teacherPosKeys.map(function (p) {
+            var g = teacherByPos[p];
+            return rowHtml([p, g.total, g.male, g.female]);
+        }).join('');
+        if (!posBody) posBody = '<tr><td colspan="4" class="empty-tip">暂无职务数据</td></tr>';
+        $('#d-pos-table').html(dTable(['职务', '人数', '男', '女'], posBody));
+
+        // 教职工学历统计
+        var eduBody = EDU_LEVELS.filter(function (lv) { return eduByLevel[lv].total > 0; }).map(function (lv) {
+            var g = eduByLevel[lv];
+            return rowHtml([lv, g.total, g.male, g.female]);
+        }).join('');
+        if (!eduBody) eduBody = '<tr><td colspan="4" class="empty-tip">暂无学历数据</td></tr>';
+        $('#d-edu-table').html(dTable(['学历', '人数', '男', '女'], eduBody));
+
+        /* ==================== ECharts ==================== */
+        var charts = [];
+        function palette() {
+            var acc = '#d8a24a';
+            try { acc = getComputedStyle(document.documentElement).getPropertyValue('--ds-accent').trim() || acc; } catch (e) {}
+            return [acc, '#5b9dcb', '#4fae7d', '#d5a03f', '#d9615c', '#7d8a9e'];
+        }
+        function baseText() { return { color: '#a9b5c7', fontSize: 12 }; }
+        function makeChart(id, option) {
+            var el = document.getElementById(id);
+            if (!el || typeof echarts === 'undefined') return;
+            var c = echarts.init(el); c.setOption(option); charts.push(c);
+        }
+        var P = palette();
+
+        makeChart('chart-gender', {
+            color: [P[1], P[2]],
+            tooltip: { trigger: 'item' },
+            legend: { bottom: 0, textStyle: baseText(), itemWidth: 12, itemHeight: 12 },
+            series: [{ type: 'pie', radius: ['42%', '68%'], center: ['50%', '44%'],
+                label: { color: '#e7ecf4', fontSize: 12 },
+                data: [{ name: '男生', value: maleCount }, { name: '女生', value: femaleCount }] }]
+        });
+
+        var classRows = activeClasses.map(function (c) {
+            var cnt = students.filter(function (s) { return s.classId === c.id; }).length;
+            return { name: (gradeNameById[c.gradeId] || '') + (c.name || c.id), value: cnt };
+        });
+        makeChart('chart-class', {
+            color: [P[1]],
+            tooltip: { trigger: 'axis' },
+            grid: { left: 8, right: 8, top: 24, bottom: 52, containLabel: true },
+            xAxis: { type: 'category', data: classRows.map(function (r) { return r.name; }), axisLabel: { color: '#a9b5c7', fontSize: 10, rotate: 45, align: 'right', margin: 10, interval: 0 }, axisLine: { lineStyle: { color: '#333c4a' } } },
+            yAxis: { type: 'value', min: 0, axisLabel: baseText(), splitLine: { lineStyle: { color: '#262d38' } } },
+            series: [{ type: 'bar', barWidth: '48%', data: classRows.map(function (r) { return r.value; }), itemStyle: { borderRadius: [4, 4, 0, 0] }, label: { show: true, position: 'top', color: '#a9b5c7', fontSize: 10 } }]
+        });
+
+        /* 考试平均分走势折线（不足两次考试则显示空状态） */
+        var trendEl = document.getElementById('chart-exam-trend');
+        if (trendEl) {
+            if (examTrend.length < 2) {
+                trendEl.innerHTML = '<div class="empty-tip" style="padding:18px 0;text-align:center;">' + (examTrend.length === 1 ? '目前仅有一次考试记录，暂不形成走势' : '本学期暂无考试成绩') + '</div>';
+            } else {
+                makeChart('chart-exam-trend', {
+                    color: [P[0]],
+                    tooltip: { trigger: 'axis', formatter: function (ps) { var i = ps[0].dataIndex; var e = examTrend[i]; return esc(e.name) + (e.date ? '<br/>' + esc(e.date) : '') + '<br/>平均分：' + e.avg + '（' + e.cnt + ' 人次）'; } },
+                    grid: { left: 8, right: 12, top: 24, bottom: 30, containLabel: true },
+                    xAxis: { type: 'category', data: examTrend.map(function (e) { return e.name; }), axisLabel: { color: '#a9b5c7', fontSize: 10, interval: 0, rotate: examTrend.length > 4 ? 30 : 0 }, axisLine: { lineStyle: { color: '#333c4a' } } },
+                    yAxis: { type: 'value', min: 0, axisLabel: baseText(), splitLine: { lineStyle: { color: '#262d38' } } },
+                    series: [{ type: 'line', smooth: true, symbol: 'circle', symbolSize: 7, lineStyle: { width: 2 }, data: examTrend.map(function (e) { return e.avg; }), label: { show: true, position: 'top', color: '#a9b5c7', fontSize: 10 }, areaStyle: { color: 'rgba(216,162,74,0.10)' } }]
+                });
+            }
+        }
+
+        window.addEventListener('resize', function () { charts.forEach(function (c) { c.resize(); }); });
+
+        /* ==================== 首页图片轮播 ==================== */
+        var banner = { slides: [], idx: 0, timer: null };
+        var MAX_BYTES = 15 * 1024 * 1024;
+
+        function bannerShow(i) {
+            if (!banner.slides.length) return;
+            banner.idx = (i + banner.slides.length) % banner.slides.length;
+            $('#d-banner-track .banner-slide').removeClass('active').eq(banner.idx).addClass('active');
+            $('#d-banner-dots .banner-dot').removeClass('active').eq(banner.idx).addClass('active');
+        }
+        function bannerStart() { bannerStop(); banner.timer = setInterval(function () { bannerShow(banner.idx + 1); }, 5000); }
+        function bannerStop() { if (banner.timer) { clearInterval(banner.timer); banner.timer = null; } }
+
+        function renderBanner() {
+            if (!banner.slides.length) { $('#d-banner-empty').show(); return; }
+            $('#d-banner-empty').hide();
+            $('#d-banner-track').html(banner.slides.map(function (s, i) {
+                return '<div class="banner-slide' + (i === 0 ? ' active' : '') + '"><img src="' + s + '" alt="校园图片"></div>';
+            }).join(''));
+            $('#d-banner-dots').html(banner.slides.map(function (_, i) {
+                return '<span class="banner-dot' + (i === 0 ? ' active' : '') + '" data-i="' + i + '"></span>';
+            }).join(''));
+            $('#d-banner-dots .banner-dot').on('click', function () { bannerShow(parseInt($(this).attr('data-i'), 10)); bannerStart(); });
+            bannerStart();
+        }
+
+        async function loadBanner() {
+            var NB = window.NativeBridge;
+            if (!NB || typeof NB.listBannerImages !== 'function') {
+                $('#d-banner-empty').text('当前为浏览器打开，轮播图请在桌面端查看');
+                return;
+            }
+            try {
+                var res = await NB.listBannerImages(currentTerm);
+                var files = (res && res.files) || [];
+                var dir0 = (res && res.dir) || '';
+                var ok = files.filter(function (f) { return f.size <= MAX_BYTES; });
+                if (!ok.length) {
+                    $('#d-banner-empty').text(files.length ? '图片过大（超过 15MB），请压缩后放入「首页图片」文件夹' : '暂无校园图片，放入「首页图片」文件夹后自动展示');
+                    return;
+                }
+                for (var i = 0; i < ok.length; i++) {
+                    var url = '';
+                    try { url = NB.readBannerImage(ok[i].name, ok[i].dir || dir0, ok[i].mtime || '') || ''; } catch (e) { url = ''; }
+                    if (url) banner.slides.push(url);
+                }
+                renderBanner();
+            } catch (e) {
+                $('#d-banner-empty').text('首页图片读取失败');
+            }
+        }
+
+        $('#d-banner-prev').on('click', function () { bannerShow(banner.idx - 1); bannerStart(); });
+        $('#d-banner-next').on('click', function () { bannerShow(banner.idx + 1); bannerStart(); });
+        $('#d-banner').on('mouseenter', bannerStop).on('mouseleave', bannerStart);
+        loadBanner();
+    });
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

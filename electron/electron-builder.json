@@ -1,0 +1,70 @@
+{
+    "appId": "com.school.records",
+    "productName": "学校师生学籍管理系统",
+    "electronVersion": "28.3.3",
+    "extraMetadata": {
+        "name": "school-records-electron",
+        "version": "1.0.0",
+        "main": "electron/main.js",
+        "devDependencies": {
+            "electron": "28.3.3"
+        }
+    },
+    "directories": {
+        "output": "E:/8 榮玲康胶队中小学管理系统/electron/dist-release"
+    },
+    "files": [
+        "index.html",
+        "榮玲康胶队中小学管理系统.png",
+        "榮玲康胶队中小学管理系统.ico",
+        "pages/**/*",
+        "assets/**/*",
+        "tupian/**/*",
+        "!首页图片/**/*",
+        "!奖状背景/**/*",
+        "!校卡、工作证/**/*",
+        "!证件照/**/*",
+        "!学生花名册/**/*",
+        "!教职工花名册/**/*",
+        "!文档资料/**/*",
+        "!backup.json",
+        "!backup-blobs.json",
+        "electron/main.js",
+        "electron/preload.js",
+        "electron/**/*",
+        "!electron/node_modules/**",
+        "!node_modules/**",
+        "!electron/dist-electron/**",
+        "!electron/dist-release/**",
+        "!electron/asar_backups/**",
+        "!electron/.electron-cache/**",
+        "!electron/.npmrc",
+        "!audit/**",
+        "!.screenshots/**",
+        "!.backup-*/**",
+        "!tools/**",
+        "!prototype/**",
+        "!exports-after/**",
+        "!**/*.html~",
+        "!**/*.bak",
+        "!**/*.bak-*",
+        "!.trae/**",
+        "!DESIGN.md"
+    ],
+    "win": {
+        "target": [
+            {
+                "target": "nsis",
+                "arch": ["x64"]
+            }
+        ],
+        "icon": "榮玲康胶队中小学管理系统.ico"
+    },
+    "nsis": {
+        "oneClick": false,
+        "allowToChangeInstallationDirectory": true,
+        "createDesktopShortcut": true,
+        "createStartMenuShortcut": true,
+        "shortcutName": "学校师生学籍管理系统"
+    }
+}

@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * work-card-management.html  工作证管理独立页面（教职工）
+ * 尺寸：卡片 55mm×86mm（竖版）
+ * 底版：校卡、工作证/工作证模版.svg（内嵌于 assets/js/cardtpl.js）
+ * 功能：工作证新增/编辑/删除、批量删除、单个导出 Word、勾选批量导出 Word、
+ *       筛选结果导出 Word
+ * 说明：本页不再提供浏览器打印，统一导出为 Word(.docx) 文档
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>工作证管理 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+        /* 工作证底版 55mm×86mm：版式与照片占位为打印模板，不可改动 */
+        .school-card { position:relative; box-sizing:border-box; width:55mm; height:86mm; border-radius:2mm; overflow:hidden; background-color:#08203a; background-image:var(--wc-tpl, url("../校卡、工作证/工作证模版.svg")); background-size:100% 100%; background-repeat:no-repeat; box-shadow:0 3px 10px rgba(0,0,0,.25); font-family:'Microsoft YaHei','PingFang SC',sans-serif; }
+        .school-card .card-photo { position:absolute; left:27.067%; top:26.277%; width:45.82%; height:40.921%; background:#fff; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+        .school-card .card-photo img { width:100%; height:100%; object-fit:cover; display:block; }
+        .school-card .card-photo .no-photo-tip { color:#9aa7b5; font-size:3mm; line-height:1.5; text-align:center; }
+        .school-card .card-field { position:absolute; left:30.48%; font-size:4.14mm; line-height:1; font-weight:700; color:#ffd54f; white-space:nowrap; letter-spacing:.02em; }
+        .school-card .card-field.f-no { top:calc(74.31% - 0.95em); }
+        .school-card .card-field.f-name { top:calc(81.16% - 0.95em); }
+        .school-card .card-field.f-dept { top:calc(88.01% - 0.95em); }
+        .school-card .card-field.f-pos { top:calc(94.86% - 0.95em); }
+        /* 预览：A4 纸张为打印预览区（白底除外），缩放控件令牌化 */
+        .preview-modal-card { display:flex; justify-content:center; }
+        .preview-modal-card .preview-grid-item { zoom:.62; }
+        .preview-a4 { width:700px; min-height:495px; margin:0 auto; background:#fff; padding:22px; box-shadow:0 2px 12px rgba(0,0,0,.12); display:flex; flex-wrap:wrap; gap:1px; align-content:flex-start; justify-content:flex-start; }
+        .preview-a4 .preview-grid-item { zoom:.62; }
+        #multiPreviewModal .modal-body, #previewModal .modal-body { max-height:calc(100vh - 180px); overflow:auto; }
+        #multiPreviewWrap { display:flex; justify-content:center; align-items:flex-start; min-width:min-content; }
+        .preview-zoom { display:flex; align-items:center; gap:6px; }
+        .preview-zoom button { width:26px; height:26px; border:1px solid var(--ds-line-2); background:var(--ds-bg-elev-1); border-radius:4px; color:var(--ds-text-2); font-size:15px; line-height:1; cursor:pointer; }
+        .preview-zoom button:hover { background:var(--ds-bg-hover); }
+        .preview-zoom input[type=range] { width:120px; }
+        .preview-zoom .zoom-val { font-size:12px; color:var(--ds-text-3); width:40px; text-align:right; }
+        /* 导出篮：交互结构不可动，配色令牌化 */
+        .basket-count { display:inline-block; min-width:18px; padding:0 6px; margin-left:4px; background:var(--ds-accent); color:var(--ds-accent-ink); border-radius:10px; font-size:12px; line-height:16px; font-weight:600; vertical-align:middle; }
+        .basket-count.empty { background:var(--ds-line-2); color:var(--ds-text-3); }
+        .wc-basket-panel { position:fixed; right:16px; bottom:16px; width:420px; max-width:calc(100vw - 32px); max-height:70vh; background:var(--ds-bg-elev-1); border:1px solid var(--ds-line); border-radius:10px; box-shadow:0 8px 32px rgba(0,0,0,.18); z-index:1500; display:none; flex-direction:column; overflow:hidden; }
+        .wc-basket-panel.show { display:flex; }
+        .wc-basket-panel .basket-header { padding:10px 14px; border-bottom:1px solid var(--ds-line); display:flex; justify-content:space-between; align-items:center; }
+        .wc-basket-panel .basket-header .title { font-size:14px; font-weight:600; color:var(--ds-text); }
+        .wc-basket-panel .basket-body { flex:1; overflow-y:auto; padding:6px 0; }
+        .wc-basket-panel .basket-item { display:flex; align-items:center; gap:8px; padding:6px 14px; border-bottom:1px dashed var(--ds-line); font-size:13px; }
+        .wc-basket-panel .basket-item .idx { width:22px; color:var(--ds-text-3); flex-shrink:0; }
+        .wc-basket-panel .basket-item .name { font-weight:600; flex-shrink:0; }
+        .wc-basket-panel .basket-item .meta { flex:1; color:var(--ds-text-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+               .wc-basket-panel .basket-empty { padding:24px 14px; text-align:center; color:var(--ds-text-3); font-size:13px; }
+        .wc-basket-panel .basket-footer { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-top:1px solid var(--ds-line); background:var(--ds-bg-elev-2); }
+        .wc-basket-panel .basket-stat { font-size:12px; color:var(--ds-text-3); }
+        /* 表头统一居中（左右居中），表体保持原对齐 */
+        .data-table thead th { text-align: center; }
+        .data-table thead th.cell-actions { text-align: center; }
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 工作证预览 -->
+<div class="modal fade" id="previewModal" tabindex="-1" aria-label="工作证预览">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title mb-0" id="previewModalTitle">工作证预览</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div id="preview-modal-card" class="preview-modal-card"></div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-outline-success btn-sm me-auto" id="btn-preview-export">导出此工作证 Word</button>
+        <div class="preview-zoom">
+          <button type="button" id="wcSingleZoomOut" title="缩小">−</button>
+          <input type="range" id="wcSingleZoomRange" min="50" max="200" step="5" value="100">
+          <button type="button" id="wcSingleZoomIn" title="放大">+</button>
+          <span class="zoom-val" id="wcSingleZoomVal">100%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 勾选工作证批量预览 -->
+<div class="modal fade" id="multiPreviewModal" tabindex="-1" aria-label="预览勾选">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title mb-0" id="multiPreviewTitle">预览勾选</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div id="multiPreviewWrap"><div id="multiPreviewBody"></div></div>
+      </div>
+      <div class="modal-footer py-2">
+        <div class="preview-zoom">
+          <button type="button" id="wcZoomOut" title="缩小">−</button>
+          <input type="range" id="wcZoomRange" min="50" max="200" step="5" value="100">
+          <button type="button" id="wcZoomIn" title="放大">+</button>
+          <span class="zoom-val" id="wcZoomVal">100%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 导出进度 -->
+<div class="modal fade" id="exportProgressModal" tabindex="-1" aria-label="导出进度" data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title mb-0" id="exportProgressTitle">正在导出 Word</h6>
+      </div>
+      <div class="modal-body py-3">
+        <div class="d-flex justify-content-between small text-muted mb-2">
+          <span id="exportProgressText">准备中…</span>
+          <span id="exportProgressPct">0%</span>
+        </div>
+        <div class="progress">
+          <div id="exportProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/js/cardtpl.js?v=20261111c"></script>
+<script src="../assets/js/teacher-photos.js?v=20261111e"></script>
+<script src="../assets/lib/docx.index.umd.js"></script>
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+    var $content = Layout.render('workcard', { title: '工作证管理', breadcrumb: '系统首页 / 工作证管理' });
+    $content.addClass('is-fill');
+
+    var state = { keyword: '' };
+    // 勾选集合（存 card.id）
+    var selectedIds = new Set();
+
+    // 底版图注入 CSS 变量（cardtpl.js 内嵌 base64，离线可用）
+    if (window.SJ_CARDTPL_B64) {
+        document.documentElement.style.setProperty('--wc-tpl', 'url("' + window.SJ_CARDTPL_B64 + '")');
+    }
+
+    $content.html(
+        '<div class="page-header">' +
+          '<div class="page-head-text">' +
+            '<h1 class="page-title">工作证管理</h1>' +
+            '<p class="page-desc" id="work-card-count-info">共 0 条 · 已勾选 0 张</p>' +
+          '</div>' +
+          '<div class="ds-head-actions">' +
+            '<a href="card-management.html" class="btn btn-sm btn-outline-secondary" role="button">校卡管理</a>' +
+          '</div>' +
+        '</div>' +
+        '<div class="panel is-fill">' +
+          '<div class="panel-toolbar">' +
+            '<div class="search-box">' +
+              '<input type="text" class="form-control form-control-sm" id="searchInput" placeholder="按工号/姓名搜索">' +
+              '<button class="btn btn-sm btn-outline-secondary" id="btn-search">搜索</button>' +
+              '<button class="btn btn-sm btn-ghost" id="btn-reset">重置</button>' +
+            '</div>' +
+            '<div class="btn-group-action">' +
+              '<button class="btn btn-sm btn-outline-secondary" id="btn-add-basket" title="将勾选的工作证加入导出篮"><i class="bi bi-basket2" aria-hidden="true"></i><span>加入导出篮</span></button>' +
+              '<button class="btn btn-sm btn-outline-secondary" id="btn-show-basket" title="查看导出篮"><i class="bi bi-basket2" aria-hidden="true"></i><span>导出篮 <span class="basket-count empty" id="basketCount">0</span></span></button>' +
+              '<button class="btn btn-sm btn-outline-secondary" id="btn-preview-selected" title="预览全部已勾选的工作证"><i class="bi bi-eye" aria-hidden="true"></i><span>预览勾选</span></button>' +
+              '<button class="btn btn-sm btn-outline-success" id="btn-export-batch" title="导出勾选的工作证为 Word 文档"><i class="bi bi-file-earmark-word"></i><span>导出Word（勾选）</span></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="table-card">' +
+            '<table class="data-table">' +
+              '<thead><tr>' +
+                '<th class="col-chk"><input type="checkbox" id="cb-checkAll" title="全选/取消全选"></th>' +
+                '<th class="col-num">序号</th>' +
+                '<th class="col-name">工号</th>' +
+                '<th>姓名</th>' +
+                '<th class="col-num">性别</th>' +
+                '<th>职务</th>' +
+                '<th>所属部门</th>' +
+                '<th>联系电话</th>' +
+                '<th class="cell-actions">操作</th>' +
+              '</tr></thead>' +
+              '<tbody id="dataBody"></tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>'
+    );
+
+    // 按学期隔离数据：获取当前学期（与教职工管理一致）
+    var currentTerm = SJ.Utils.getCurrentTerm();
+
+    // ====== 证件照：档案 photo 字段 → 根目录「教职工证件照/{学期}教师证件照/{姓名}.JPG」自动匹配 ======
+    // 目录约定与教职工管理、课表一致；Electron 下直接读文件转 dataURL（避免 Canvas 跨域污染）
+    // 由当前页面 URL 推导项目根目录（Electron file:// 与 http:// 均可用；不依赖 __dirname）
+    function getProjectRootDir() {
+        try {
+            var p = decodeURIComponent(location.pathname || '');   // /E:/xxx/pages/work-card-management.html
+            p = p.replace(/\/[^\/]*$/, '');                        // /E:/xxx/pages
+            p = p.replace(/^\/([A-Za-z]:)/, '$1');                 // E:/xxx/pages
+            return p.replace(/\/pages$/, '');                      // E:/xxx
+        } catch (e) { return ''; }
+    }
+    function readLocalImageAsDataUrl(relPath) {
+        // Electron 安全桥：由 preload 受限读取项目内图片
+        if (window.NativeBridge && typeof window.NativeBridge.readImageDataUrl === 'function') {
+            var bridged = '';
+            try { bridged = window.NativeBridge.readImageDataUrl(relPath); } catch (e) { bridged = ''; }
+            if (bridged) return bridged;
+        }
+        var node = null;
+        try {
+            if (typeof require === 'function') node = { fs: require('fs'), path: require('path') };
+        } catch (e) { node = null; }
+        if (!node) {
+            try {
+                var g = (typeof global !== 'undefined') ? global : window;
+                if (g && typeof g.require === 'function') node = { fs: g.require('fs'), path: g.require('path') };
+            } catch (e) { node = null; }
+        }
+        try {
+            if (node) {
+                var roots = [];
+                if (typeof __dirname === 'string' && __dirname) roots.push(node.path.join(__dirname, '..'));
+                var pr = getProjectRootDir();
+                if (pr) roots.push(pr);
+                for (var i = 0; i < roots.length; i++) {
+                    var abs = node.path.join(roots[i], relPath);
+                    if (node.fs.existsSync(abs)) {
+                        var ext = node.path.extname(abs).slice(1).toLowerCase();
+                        var mime = (ext === 'png') ? 'image/png'
+                            : (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg'
+                            : 'image/' + ext;
+                        return 'data:' + mime + ';base64,' + node.fs.readFileSync(abs).toString('base64');
+                    }
+                }
+            }
+        } catch (e) { /* ignore */ }
+        return '';
+    }
+    // 学期目录名：兼容「2026-2027第一学期」写法，统一补「学年」与目录命名一致
+    function getTermDirName() {
+        return String(currentTerm || '').replace(/^(\d{4}-\d{4})(?!学年)/, '$1学年');
+    }
+    // 内嵌证件照（assets/js/teacher-photos.js）：双击 HTML 用浏览器 file:// 打开时，
+    // 浏览器安全策略禁止脚本读取本地 JPG（require/fetch 均不可用），只能读内嵌 base64，
+    // 保证预览与 Word 导出都能带照片；新增/更换照片后需重新生成该文件
+    function getEmbeddedTeacherPhoto(name) {
+        if (!name) return '';
+        try {
+            var map = window.SJ_TEACHER_PHOTOS || {};
+            var termName = getTermDirName();
+            if (map[termName] && map[termName][name]) return map[termName][name];
+            // 兼容学期写法差异（有无「学年」）
+            var plain = termName.replace('学年', '');
+            var keys = Object.keys(map);
+            for (var i = 0; i < keys.length; i++) {
+                if (String(keys[i]).replace('学年', '') === plain && map[keys[i]] && map[keys[i]][name]) {
+                    return map[keys[i]][name];
+                }
+            }
+        } catch (e) { /* ignore */ }
+        return '';
+    }
+    // 候选相对路径：档案照片 → 根目录「教职工证件照/{学期}教师证件照/{姓名}.{ext}」
+    function getTeacherPhotoCandidates(teacher) {
+        var rels = [];
+        if (!teacher) return rels;
+        if (teacher.photo && String(teacher.photo).indexOf('data:') !== 0) {
+            rels.push(String(teacher.photo).replace(/^\.\.\//, '').replace(/^\.\//, ''));
+        }
+        if (teacher.name) {
+            var termName = getTermDirName();
+            var bases = [
+                '教职工证件照/' + termName + '教师证件照/' + teacher.name,
+                '教职工证件照/' + termName + '/' + teacher.name,
+                '教职工证件照/' + teacher.name
+            ];
+            ['.JPG', '.jpg', '.jpeg', '.png'].forEach(function (ext) {
+                bases.forEach(function (base) { rels.push(base + ext); });
+            });
+        }
+        return rels;
+    }
+    // Canvas 合成用：必须是 dataURL，否则会污染画布导致导不出图
+    function getTeacherPhotoData(teacher) {
+        if (!teacher) return '';
+        if (teacher.photo && String(teacher.photo).indexOf('data:') === 0) return teacher.photo;
+        // 主系统：证件照统一放数据中心，优先按姓名自动查找（与各子系统一致）
+        try {
+            var NBt = window.NativeBridge;
+            if (NBt && typeof NBt.findPhoto === 'function' && teacher.name) {
+                var upt = NBt.findPhoto('teacher', teacher.name, currentTerm);
+                if (upt) return upt;
+            }
+        } catch (e) { }
+        var rels = getTeacherPhotoCandidates(teacher);
+        for (var i = 0; i < rels.length; i++) {
+            var d = readLocalImageAsDataUrl(rels[i]);
+            if (d) return d;
+        }
+        // 本地文件读不到（浏览器 file:// 直接打开）时用内嵌证件照兜底
+        return getEmbeddedTeacherPhoto(teacher.name);
+    }
+    // 页面 <img> 用：优先 dataURL，读不到文件时退回相对路径（file:// 与 http:// 都能显示）
+    function getTeacherPhotoDisplay(teacher) {
+        var data = getTeacherPhotoData(teacher);
+        if (data) return { src: data, alts: [] };
+        var rels = getTeacherPhotoCandidates(teacher);
+        if (!rels.length) return null;
+        return {
+            src: '../' + rels[0],
+            alts: rels.slice(1).map(function (r) { return '../' + r; })
+        };
+    }
+
+    // ====== 数据辅助 ======
+    function sortByTeacherNo(a, b) {
+        // 与名册同一口径：校领导（董事长/总经理 → 校长 → 副职 → 主任）置顶，其余按类别 + 工号
+        if (SJ.Utils.compareStaff) return SJ.Utils.compareStaff(a, b);
+        var na = (a.teacherNo || '').replace(/^R/, '');
+        var nb = (b.teacherNo || '').replace(/^R/, '');
+        if (na.length < 9 && nb.length < 9) {
+            var d = na.localeCompare(nb);
+            return d !== 0 ? d : (a.name || '').localeCompare(b.name || '', 'zh-CN');
+        }
+        var seqA = parseInt(na.substring(8), 10) || 0;
+        var seqB = parseInt(nb.substring(8), 10) || 0;
+        if (seqA !== seqB) return seqA - seqB;
+        var dateA = na.substring(0, 8), dateB = nb.substring(0, 8);
+        if (dateA !== dateB) return dateA.localeCompare(dateB);
+        return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+    }
+
+    function getTeacherMap() {
+        var teachers = SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || [];
+        var map = {};
+        teachers.forEach(function (t) {
+            map[t.id] = t;
+        });
+        return map;
+    }
+
+    // 自动为当前学期所有教职工补齐工作证记录，进入页面即显示全部人员
+    function ensureAllTeacherCards() {
+        var teachers = SJ.Dao.listByTerm(SJ.KEYS.TEACHERS, currentTerm) || [];
+        if (teachers.length === 0) return;
+        var cards = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var exist = {};
+        cards.forEach(function (c) { exist[c.teacherId] = true; });
+        var added = 0;
+        teachers.forEach(function (t) {
+            if (exist[t.id]) return;
+            cards.push({
+                id: 'workcard_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+                teacherId: t.id,
+                status: 'normal',
+                expiry: '',
+                remark: '',
+                createTime: new Date().toISOString()
+            });
+            added++;
+        });
+        if (added > 0) SJ.Dao.save(SJ.KEYS.WORK_CARDS, cards);
+    }
+
+    function getTeacherDisplay(t) {
+        if (!t) return { position: '-', department: '-', phone: '-' };
+        return {
+            position: t.position || '-',
+            department: t.department || '-',
+            phone: [t.phone, t.phone2].filter(function (x) { return x; }).join(' / ') || '-'
+        };
+    }
+
+    // =========================================================
+    // 渲染单张工作证（55mm×86mm 竖版，底版图 + 证件照 + 四项信息）
+    // =========================================================
+    // 信息文字过长时按档位缩小字号，避免越过底版横线
+    function fieldFontSize(text) {
+        var n = String(text || '').length;
+        if (n > 14) return '2.6mm';
+        if (n > 11) return '3.0mm';
+        if (n > 7)  return '3.55mm';
+        return '4.14mm';
+    }
+
+    function renderCardHtml(card, teacher) {
+        if (!teacher) return '';
+        var disp = getTeacherDisplay(teacher);
+
+        var ph = getTeacherPhotoDisplay(teacher);
+        var photoInner;
+        if (ph) {
+            var alts = ph.alts.join('|');
+            photoInner = '<img src="' + ph.src + '" alt="照片"' + (alts ? ' data-alts="' + alts + '"' : '') +
+                ' onerror="var a=(this.dataset.alts||\'\').split(\'|\').filter(Boolean);' +
+                'if(a.length){this.src=a.shift();this.dataset.alts=a.join(\'|\');}' +
+                'else{this.style.display=\'none\';if(this.nextElementSibling)this.nextElementSibling.style.display=\'block\';}">' +
+                '<span class="no-photo-tip" style="display:none">暂无<br>证件照</span>';
+        } else {
+            photoInner = '<span class="no-photo-tip">暂无<br>证件照</span>';
+        }
+
+        var fields = [
+            { cls: 'f-no',   text: teacher.teacherNo || '' },
+            { cls: 'f-name', text: teacher.name || '' },
+            { cls: 'f-dept', text: disp.department },
+            { cls: 'f-pos',  text: disp.position }
+        ];
+
+        var fieldsHtml = fields.map(function (f) {
+            return '<span class="card-field ' + f.cls + '" style="font-size:' + fieldFontSize(f.text) + ';">' +
+                     SJ.Utils.escape(f.text) +
+                   '</span>';
+        }).join('');
+
+        return '<div class="school-card">' +
+                   '<div class="card-photo">' + photoInner + '</div>' +
+                   fieldsHtml +
+               '</div>';
+    }
+
+
+    // ====== 渲染表格 ======
+    function renderTable() {
+        var all = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var tMap = getTeacherMap();
+        var kw = $.trim(state.keyword).toLowerCase();
+
+        var filtered = all.filter(function (c) {
+            if (!tMap[c.teacherId]) return false;
+            if (!kw) return true;
+            var t = tMap[c.teacherId];
+            var str = (c.teacherId || '') + ' ' + (t ? t.name : '') + ' ' + (t ? t.teacherNo : '');
+            return str.toLowerCase().indexOf(kw) > -1;
+        });
+        filtered.sort(function (a, b) {
+            var ta = tMap[a.teacherId] || {};
+            var tb = tMap[b.teacherId] || {};
+            return sortByTeacherNo(ta, tb);
+        });
+
+        var rows = '';
+        if (filtered.length === 0) {
+            rows = '<tr><td colspan="9" class="empty-tip">暂无教职工数据，请先在教职工管理中添加人员</td></tr>';
+        } else {
+            filtered.forEach(function (c, idx) {
+                var t = tMap[c.teacherId] || null;
+                var disp = getTeacherDisplay(t);
+                var checked = selectedIds.has(c.id) ? ' checked' : '';
+                rows += '<tr data-id="' + c.id + '">' +
+                    '<td><input type="checkbox" class="cb-row" data-id="' + c.id + '"' + checked + '></td>' +
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td>' + SJ.Utils.escape(t ? (t.teacherNo || '') : '-') + '</td>' +
+                    '<td>' + (t ? SJ.Utils.escape(t.name || '') : '<span class="text-danger">教职工已删除</span>') + '</td>' +
+                    '<td>' + (t ? SJ.Utils.escape(t.gender || '-') : '-') + '</td>' +
+                    '<td>' + SJ.Utils.escape(disp.position) + '</td>' +
+                    '<td>' + SJ.Utils.escape(disp.department) + '</td>' +
+                    '<td>' + SJ.Utils.escape(disp.phone) + '</td>' +
+                    '<td class="cell-actions">' +
+                        '<button class="btn btn-outline-secondary btn-sm me-1 btn-preview-card" data-id="' + c.id + '">预览</button>' +
+                        '<button class="btn btn-outline-success btn-sm btn-export-one" data-id="' + c.id + '">导出Word</button>' +
+                    '</td>' +
+                '</tr>';
+            });
+        }
+        $('#dataBody').html(rows);
+
+        var rowCbs = $('#dataBody .cb-row');
+        var checkedCount = rowCbs.filter(function () { return this.checked; }).length;
+        var cbAll = document.getElementById('cb-checkAll');
+        if (cbAll) {
+            cbAll.checked = rowCbs.length > 0 && checkedCount === rowCbs.length;
+            cbAll.indeterminate = checkedCount > 0 && checkedCount < rowCbs.length;
+        }
+        updateSelectedCount();
+    }
+
+    function updateSelectedCount() {
+        var total = $('#dataBody .cb-row').length;
+        $('#work-card-count-info').text('共 ' + total + ' 条 · 已勾选 ' + selectedIds.size + ' 张');
+    }
+
+    // ====== 搜索/重置 ======
+    $('#btn-search').on('click', function () {
+        state.keyword = $('#searchInput').val();
+        renderTable();
+    });
+    $('#btn-reset').on('click', function () {
+        $('#searchInput').val('');
+        state.keyword = ''; renderTable();
+    });
+    $('#searchInput').on('input', function () { state.keyword = $(this).val(); renderTable(); });
+
+    // ====== 勾选逻辑 ======
+    $('#dataBody').on('change', '.cb-row', function () {
+        var id = $(this).data('id');
+        if (this.checked) selectedIds.add(id); else selectedIds.delete(id);
+        var rowCbs = $('#dataBody .cb-row');
+        var checkedCount = rowCbs.filter(function () { return this.checked; }).length;
+        var cbAll = document.getElementById('cb-checkAll');
+        if (cbAll) {
+            cbAll.checked = rowCbs.length > 0 && checkedCount === rowCbs.length;
+            cbAll.indeterminate = checkedCount > 0 && checkedCount < rowCbs.length;
+        }
+        updateSelectedCount();
+    });
+
+    $(document).on('change', '#cb-checkAll', function () {
+        var check = this.checked;
+        $('#dataBody .cb-row').each(function () {
+            var id = $(this).data('id');
+            this.checked = check;
+            if (check) selectedIds.add(id); else selectedIds.delete(id);
+        });
+        updateSelectedCount();
+    });
+
+    // ====== 预览 ======
+    var previewCardId = null;
+    $('#dataBody').on('click', '.btn-preview-card', function () {
+        var id = $(this).data('id');
+        var list = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var c = list.find(function (x) { return x.id === id; });
+        if (!c) return;
+        var tMap = getTeacherMap();
+        var t = tMap[c.teacherId];
+        if (!t) { SJ.Utils.alert('关联教职工已删除，无法预览'); return; }
+        previewCardId = c.id;
+        $('#previewModalTitle').text('工作证预览 · ' + (t.name || '') +
+            (t.teacherNo ? '（' + t.teacherNo + '）' : ''));
+        $('#preview-modal-card').html('<div class="preview-a4"><div class="preview-grid-item">' + renderCardHtml(c, t) + '</div></div>');
+        applySingleZoom(100);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('previewModal')).show();
+    });
+    $('#btn-preview-export').on('click', function () {
+        var id = previewCardId;
+        var list = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var c = list.find(function (x) { return x.id === id; });
+        if (!c) return;
+        var tMap = getTeacherMap();
+        var t = tMap[c.teacherId];
+        var inst = bootstrap.Modal.getInstance(document.getElementById('previewModal'));
+        if (inst) inst.hide();
+        exportWord([c], t ? (t.name + '·' + (t.teacherNo || '')) : '单张');
+    });
+
+    // =========================================================
+    // Word 导出
+    //   1. 单行"导出Word"      → 只导出这一张
+    //   2. 工具栏"导出Word（勾选）" → 只导出已勾选
+    //   3. 工具栏"预览勾选"     → 以 A4 纸张形式预览全部已勾选的
+    //
+    // 实现：按底版图 1:1 用 Canvas 合成整卡（底版+证件照+四项信息），
+    //       900dpi 输出 PNG，再排入 Word（A4 横向，每行 5 张，每页 10 张）。
+    //       不依赖 Word 的定位能力，导出结果与页面预览完全一致。
+    // =========================================================
+    var EXPORT_W = 1953;             // 55mm @900dpi（矢量底版，导出更清晰）
+    var EXPORT_H = 3051;             // 86mm @900dpi
+    var TPL_W = 2165;                // 底版原始像素（坐标基准）
+    var TPL_H = 3387;
+    var PHOTO_RECT = { x: 586, y: 890, w: 992, h: 1386 };
+    var FIELD_X = 660;               // 信息文字起点（底版坐标）
+    var FIELD_SIZE = 163;            // 信息文字字号（底版坐标，与底版标签一致）
+    var FIELD_LINES = [
+        { top: 2547, key: 'teacherNo' },
+        { top: 2779, key: 'name' },
+        { top: 3011, key: 'department' },
+        { top: 3243, key: 'position' }
+    ];
+    var FIELD_FONT = '700 %spx "Microsoft YaHei","PingFang SC","SimHei",sans-serif';
+
+    var _tplImage = null;
+    var _tplLoading = null;
+    var exporting = false;
+
+    function loadTemplateImage() {
+        if (_tplImage) return Promise.resolve(_tplImage);
+        if (_tplLoading) return _tplLoading;
+        _tplLoading = new Promise(function (resolve, reject) {
+            var img = new Image();
+            img.onload = function () { _tplImage = img; resolve(img); };
+            img.onerror = function () {
+                _tplLoading = null;
+                reject(new Error('工作证底版加载失败，请确认 assets/js/cardtpl.js 是否存在'));
+            };
+            img.src = window.SJ_CARDTPL_B64 || encodeURI('../校卡、工作证/工作证模版.svg');
+        });
+        return _tplLoading;
+    }
+
+    function loadPhotoImage(src) {
+        if (!src) return Promise.resolve(null);
+        // 仅使用 dataURL 或 http(s) 同源图片：避免本地文件绘制到 Canvas 后污染，导致无法导出图片
+        if (src.indexOf('data:') !== 0 && location.protocol === 'file:') return Promise.resolve(null);
+        return new Promise(function (resolve) {
+            var img = new Image();
+            img.onload = function () { resolve(img); };
+            img.onerror = function () { resolve(null); };
+            img.src = src;
+        });
+    }
+
+    // 合成单张工作证 → PNG dataURL
+    function renderCardImage(teacher) {
+        return loadTemplateImage().then(function (tpl) {
+            return loadPhotoImage(getTeacherPhotoData(teacher)).then(function (photo) {
+                var cv = document.createElement('canvas');
+                cv.width = EXPORT_W;
+                cv.height = EXPORT_H;
+                var ctx = cv.getContext('2d');
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+
+                var sx = EXPORT_W / TPL_W;
+                var sy = EXPORT_H / TPL_H;
+
+                ctx.drawImage(tpl, 0, 0, EXPORT_W, EXPORT_H);
+
+                // 证件照（居中裁切填满照片框）
+                if (photo && photo.naturalWidth && photo.naturalHeight) {
+                    var rx = PHOTO_RECT.x * sx, ry = PHOTO_RECT.y * sy;
+                    var rw = PHOTO_RECT.w * sx, rh = PHOTO_RECT.h * sy;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(rx, ry, rw, rh);
+                    ctx.clip();
+                    var iw = photo.naturalWidth, ih = photo.naturalHeight;
+                    var scale = Math.max(rw / iw, rh / ih);
+                    var dw = iw * scale, dh = ih * scale;
+                    ctx.drawImage(photo, rx + (rw - dw) / 2, ry + (rh - dh) / 2, dw, dh);
+                    ctx.restore();
+                }
+
+                // 四项信息（与底版标签同一行白线上）
+                ctx.textBaseline = 'alphabetic';
+                ctx.fillStyle = '#ffd54f';
+                var maxWidth = (1956 - FIELD_X) * sx;
+                var disp = getTeacherDisplay(teacher);
+
+                FIELD_LINES.forEach(function (line) {
+                    var raw = '';
+                    if (line.key === 'teacherNo') raw = teacher.teacherNo || '';
+                    else if (line.key === 'name') raw = teacher.name || '';
+                    else if (line.key === 'department') raw = disp.department === '-' ? '' : disp.department;
+                    else if (line.key === 'position') raw = disp.position === '-' ? '' : disp.position;
+                    var text = String(raw || '').replace(/\s+/g, ' ').trim();
+                    if (!text) return;
+
+                    var fs = FIELD_SIZE * sx;
+                    ctx.font = FIELD_FONT.replace('%s', fs);
+                    while (fs > 24 && ctx.measureText(text).width > maxWidth) {
+                        fs -= 1;
+                        ctx.font = FIELD_FONT.replace('%s', fs);
+                    }
+                    if (ctx.measureText(text).width > maxWidth) {
+                        while (text.length > 1 && ctx.measureText(text + '…').width > maxWidth) {
+                            text = text.slice(0, -1);
+                        }
+                        text += '…';
+                    }
+                    ctx.fillText(text, FIELD_X * sx, (line.top - 30) * sy);
+                });
+
+                return cv.toDataURL('image/png');
+            });
+        });
+    }
+
+    function sanitizeFilePart(s) {
+        return String(s == null ? '' : s)
+            .replace(/[\\/:*?"<>|\r\n\t]/g, '')
+            .replace(/\s+/g, '')
+            .trim();
+    }
+
+    // 文件名规范与其他页面导出一致：学年 + 校名 + 学期 + 文种
+    // 单张「2026-2027学年榮玲康胶队中小学第一学期教职工工作证（张三）.docx」
+    // 批量「2026-2027学年第一学期教职工工作证（共12张）.docx」（不带校名）
+    function getExportFileName(cards) {
+        var m = String(currentTerm || '').match(/(\d{4})\s*[-—–~至]\s*(\d{4})\s*(?:学年(?:度)?)?\s*(第一学期|第二学期)/);
+        var yearPart = m ? (m[1] + '-' + m[2] + '学年') : '';
+        var termPart = m ? m[3] : '';
+        if (cards.length === 1) {
+            var t = getTeacherMap()[cards[0].teacherId] || {};
+            var name = sanitizeFilePart(t.name) || '未知';
+            return (yearPart + termPart + '教职工工作证（' + name + '）').replace(/[:\\\/\?\*\[\]]/g, '_') + '.docx';
+        }
+        return (yearPart + termPart + '教职工工作证（共' + cards.length + '张）').replace(/[:\\\/\?\*\[\]]/g, '_') + '.docx';
+    }
+
+    // docx.js 生成 Word：A4 横向，每行 5 张、每页最多 10 张
+    function buildWordDocument(imageUrls) {
+        var D = window.docx || {};
+        var Document = D.Document, Packer = D.Packer, Paragraph = D.Paragraph,
+            Table = D.Table, TableRow = D.TableRow, TableCell = D.TableCell,
+            ImageRun = D.ImageRun, WidthType = D.WidthType, AlignmentType = D.AlignmentType,
+            BorderStyle = D.BorderStyle, TableLayoutType = D.TableLayoutType;
+
+        if (!Document || !Packer || !Paragraph || !Table || !ImageRun) {
+            return Promise.reject(new Error('Word 组件未加载，请检查 assets/lib/docx.index.umd.js'));
+        }
+
+        var COL_W = 3132;                     // 55.25mm = 55mm 卡片 + 左右各 0.125mm
+        var IMG_W = 208, IMG_H = 325;         // 55mm × 86mm
+        // 单元格上下各 0.25mm：卡片之间横竖间距均为 0.5mm
+        var cellMargin = { top: 14, bottom: 14, left: 0, right: 0 };
+
+        function imageCell(url) {
+            return new TableCell({
+                width: { size: COL_W, type: WidthType.DXA },
+                margins: cellMargin,
+                verticalAlign: 'center',
+                children: [new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 0, line: 240, lineRule: 'auto' },
+                    children: [new ImageRun({
+                        data: url,
+                        transformation: { width: IMG_W, height: IMG_H }
+                    })]
+                })]
+            });
+        }
+        function emptyCell() {
+            return new TableCell({
+                width: { size: COL_W, type: WidthType.DXA },
+                margins: cellMargin,
+                children: [new Paragraph('')]
+            });
+        }
+
+        var rows = [];
+        for (var i = 0; i < imageUrls.length; i += 5) {
+            var cells = [];
+            for (var j = 0; j < 5; j++) {
+                var url = imageUrls[i + j];
+                cells.push(url ? imageCell(url) : emptyCell());
+            }
+            rows.push(new TableRow({ cantSplit: true, children: cells }));
+        }
+
+        var tableOpts = {
+            rows: rows,
+            width: { size: 15660, type: WidthType.DXA },   // 276.25mm，5 列 + 间距
+            columnWidths: [COL_W, COL_W, COL_W, COL_W, COL_W]
+        };
+        if (TableLayoutType && TableLayoutType.FIXED) tableOpts.layout = TableLayoutType.FIXED;
+        if (BorderStyle && BorderStyle.NONE) {
+            var none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+            tableOpts.borders = {
+                top: none, bottom: none, left: none, right: none,
+                insideHorizontal: none, insideVertical: none
+            };
+        }
+
+        var doc = new Document({
+            sections: [{
+                properties: {
+                    page: {
+                        size: { width: 16838, height: 11906 },   // A4 横向
+                        // 5 列 × 2 行，卡片之间横竖间距均为 0.5mm，四周留白居中
+                        margin: { top: 1049, bottom: 1049, left: 589, right: 589 }
+                    }
+                },
+                children: [new Table(tableOpts)]
+            }]
+        });
+
+        return Packer.toBlob(doc);
+    }
+
+    // ====== 导出进度弹窗 ======
+    // 注意：进度弹窗不交给 Bootstrap 的 show/hide 动画管理。
+    // 批量导出往往不到 1 秒就完成；若收尾时弹窗还处在 Bootstrap 的淡入过渡期（_isTransitioning=true），
+    // hide() 会被 Bootstrap 直接忽略，弹窗就会永远停在 100%「正在打包…」且遮罩拦截全部点击。
+    // 这里改为同步手动开关（display + show 类 + 自建遮罩），显隐在任何时刻都立即生效。
+    var progressModalEl = null;
+    var progressBackdropEl = null;
+
+    function delay(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+
+    function showExportProgress(total, title) {
+        $('#exportProgressTitle').text(title || '正在导出 Word');
+        $('#exportProgressText').text('准备中… 0/' + total);
+        $('#exportProgressPct').text('0%');
+        $('#exportProgressBar').css('width', '0%').attr('aria-valuenow', 0);
+        progressModalEl = document.getElementById('exportProgressModal');
+        // 清掉可能残留的 Bootstrap 实例/旧遮罩，避免旧的过渡回调干扰
+        try {
+            var old = bootstrap.Modal.getInstance(progressModalEl);
+            if (old) old.dispose();
+        } catch (e) {}
+        document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
+        progressModalEl.style.display = 'block';
+        progressModalEl.style.pointerEvents = '';
+        progressModalEl.removeAttribute('aria-hidden');
+        progressModalEl.setAttribute('aria-modal', 'true');
+        progressModalEl.setAttribute('role', 'dialog');
+        void progressModalEl.offsetWidth;   // 强制重排，让淡入从 0 开始
+        progressModalEl.classList.add('show');
+        progressBackdropEl = document.createElement('div');
+        progressBackdropEl.className = 'modal-backdrop fade show';
+        document.body.appendChild(progressBackdropEl);
+        document.body.classList.add('modal-open');
+    }
+
+    function updateExportProgress(done, total, text) {
+        var pct = total ? Math.round(done / total * 100) : 0;
+        if (pct > 100) pct = 100;
+        $('#exportProgressBar').css('width', pct + '%').attr('aria-valuenow', pct);
+        $('#exportProgressPct').text(pct + '%');
+        if (text) $('#exportProgressText').text(text);
+    }
+
+    function hideExportProgress() {
+        if (!progressModalEl) return;
+        var el = progressModalEl;
+        progressModalEl = null;
+        el.classList.remove('show');
+        el.style.display = 'none';
+        el.style.pointerEvents = 'none';
+        el.setAttribute('aria-hidden', 'true');
+        el.removeAttribute('aria-modal');
+        el.removeAttribute('role');
+        if (progressBackdropEl && progressBackdropEl.parentNode) progressBackdropEl.parentNode.removeChild(progressBackdropEl);
+        progressBackdropEl = null;
+        document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
+        document.body.classList.remove('modal-open');
+    }
+
+    function exportWord(cardList, titleHint) {
+        if (exporting) return;
+
+        var tMap = getTeacherMap();
+        var validCards = (cardList || []).filter(function (c) {
+            return tMap[c.teacherId];
+        });
+
+        if (validCards.length === 0) {
+            SJ.Utils.alert('没有可导出的工作证（关联教职工可能已被删除）');
+            return;
+        }
+
+        exporting = true;
+        var fileName = getExportFileName(validCards);
+        var total = validCards.length;
+        showExportProgress(total, '正在导出 Word（' + total + ' 张）');
+
+        var images = [];
+        var queue = Promise.resolve();
+
+        validCards.forEach(function (c, idx) {
+            queue = queue.then(function () {
+                var t = tMap[c.teacherId];
+                updateExportProgress(idx, total, '正在生成 ' + (idx + 1) + '/' + total + '：' + (t.name || ''));
+                // 让浏览器先渲染进度条，再执行耗时的 Canvas 合成
+                return delay(30).then(function () {
+                    return renderCardImage(t);
+                }).then(function (url) {
+                    images.push(url);
+                    updateExportProgress(idx + 1, total, '已生成 ' + (idx + 1) + '/' + total + '：' + (t.name || ''));
+                });
+            });
+        });
+
+        queue
+            .then(function () {
+                updateExportProgress(total, total, '正在打包 Word 文件…');
+                return delay(50).then(function () {
+                    return buildWordDocument(images);
+                });
+            })
+            .then(function (blob) {
+                // 先关闭进度弹窗，再触发保存/下载，避免遮挡系统保存对话框
+                hideExportProgress();
+                return SJ.FileSaver.save(blob, fileName);
+            })
+            .then(function (saved) {
+                exporting = false;
+                hideExportProgress();
+                if (saved === false) return;
+                // 数据中心保存路径已弹出「导出完成」卡片，不再叠一层「导出成功」提示
+                if (document.getElementById('sj-export-done')) return;
+                SJ.Utils.alert('导出成功', 'success');
+            })
+            .catch(function (err) {
+                console.error('[工作证导出] 失败:', err);
+                exporting = false;
+                hideExportProgress();
+                SJ.Utils.alert('导出失败：' + ((err && err.message) || err));
+            });
+    }
+
+    // 单张导出
+    $('#dataBody').on('click', '.btn-export-one', function () {
+        var id = $(this).data('id');
+        var list = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var c = list.find(function (x) { return x.id === id; });
+        if (!c) return;
+        var tMap = getTeacherMap();
+        var t = tMap[c.teacherId];
+        exportWord([c], t ? (t.name + '·' + (t.teacherNo || '')) : '单张');
+    });
+
+    // 导出勾选
+    $('#btn-export-batch').on('click', function () {
+        if (selectedIds.size === 0) { SJ.Utils.alert('请先勾选要导出的工作证'); return; }
+        var list = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var picked = list.filter(function (c) { return selectedIds.has(c.id); });
+        exportWord(picked, '勾选 ' + picked.length + ' 张');
+    });
+
+    // 预览勾选
+    $('#btn-preview-selected').on('click', function () {
+        if (selectedIds.size === 0) { SJ.Utils.alert('请先勾选要预览的工作证'); return; }
+        var list = SJ.Dao.list(SJ.KEYS.WORK_CARDS) || [];
+        var tMap = getTeacherMap();
+        var html = '';
+        var n = 0;
+        list.forEach(function (c) {
+            if (!selectedIds.has(c.id)) return;
+            var t = tMap[c.teacherId];
+            if (!t) return;
+            n++;
+            html += '<div class="preview-grid-item">' + renderCardHtml(c, t) + '</div>';
+        });
+        if (!n) { SJ.Utils.alert('勾选的工作证关联教职工已删除，无法预览'); return; }
+        $('#multiPreviewTitle').text('预览勾选 · 共 ' + n + ' 张');
+        $('#multiPreviewBody').html('<div class="preview-a4">' + html + '</div>');
+        applyPreviewZoom(100);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('multiPreviewModal')).show();
+    });
+
+    // 预览缩放：50% ~ 200%
+    function applyPreviewZoom(pct) {
+        pct = Math.max(50, Math.min(200, pct));
+        $('#multiPreviewBody .preview-a4').css('zoom', pct / 100);
+        $('#wcZoomRange').val(pct);
+        $('#wcZoomVal').text(pct + '%');
+    }
+    $('#wcZoomRange').on('input', function () { applyPreviewZoom(parseInt(this.value, 10)); });
+    $('#wcZoomIn').on('click', function () { applyPreviewZoom(parseInt($('#wcZoomRange').val(), 10) + 10); });
+    $('#wcZoomOut').on('click', function () { applyPreviewZoom(parseInt($('#wcZoomRange').val(), 10) - 10); });
+
+    // 单张预览缩放：与「预览勾选」同一套逻辑
+    function applySingleZoom(pct) {
+        pct = Math.max(50, Math.min(200, pct));
+        $('#preview-modal-card .preview-a4').css('zoom', pct / 100);
+        $('#wcSingleZoomRange').val(pct);
+        $('#wcSingleZoomVal').text(pct + '%');
+    }
+    $('#wcSingleZoomRange').on('input', function () { applySingleZoom(parseInt(this.value, 10)); });
+    $('#wcSingleZoomIn').on('click', function () { applySingleZoom(parseInt($('#wcSingleZoomRange').val(), 10) + 10); });
+    $('#wcSingleZoomOut').on('click', function () { applySingleZoom(parseInt($('#wcSingleZoomRange').val(), 10) - 10); });
+
+    // ========== 导出篮 ==========
+    // 数据：[cardId, ...]，跨会话保存，便于多次挑选后一次性导出
+    var BASKET_KEY = 'sj_workcard_basket';
+    var basket = [];
+    try {
+        basket = JSON.parse(localStorage.getItem(BASKET_KEY)) || [];
+    } catch (e) { basket = []; }
+
+    function saveBasket() {
+        try { localStorage.setItem(BASKET_KEY, JSON.stringify(basket)); } catch (e) {}
+    }
+
+    function refreshBasketBadge() {
+        var n = basket.length;
+        $('#basketCount').text(n).toggleClass('empty', n === 0);
+    }
+
+    function renderBasket() {
+        var $body = $('#wcBasketBody');
+        if (!basket.length) {
+            $body.html('<div class="basket-empty">导出篮为空<br>勾选工作证后点击「加入导出篮」</div>');
+            $('#wcBasketStat').text('0 项');
+            return;
+        }
+        var map = {};
+        (SJ.Dao.list(SJ.KEYS.WORK_CARDS) || []).forEach(function (c) { map[c.id] = c; });
+        var tMap = getTeacherMap();
+        var html = '';
+        basket.forEach(function (id, idx) {
+            var c = map[id];
+            var t = c ? tMap[c.teacherId] : null;
+            var name = t ? (t.name || '(无名)') : '(已删除)';
+            var meta = t ? (t.teacherNo || '') + (t.department ? ' / ' + t.department : '') : '';
+            html += '<div class="basket-item">' +
+                '<span class="idx">' + (idx + 1) + '</span>' +
+                '<span class="name">' + SJ.Utils.escape(name) + '</span>' +
+                '<span class="meta">' + SJ.Utils.escape(meta) + '</span>' +
+                '<button class="btn-remove" data-idx="' + idx + '" title="移除">×</button>' +
+                '</div>';
+        });
+        $body.html(html);
+        $('#wcBasketStat').text('共 ' + basket.length + ' 项');
+    }
+
+    $('body').append(
+        '<div class="wc-basket-panel" id="wcBasketPanel">' +
+          '<div class="basket-header">' +
+            '<span class="title">工作证导出篮</span>' +
+            '<button type="button" class="btn-close" id="wcBasketClose" title="关闭"></button>' +
+          '</div>' +
+          '<div class="basket-body" id="wcBasketBody"></div>' +
+          '<div class="basket-footer">' +
+            '<span class="basket-stat" id="wcBasketStat">0 项</span>' +
+            '<div>' +
+              '<button class="btn btn-outline-danger btn-sm me-1" id="wcBasketClear">清除</button>' +
+              '<button class="btn btn-success btn-sm" id="wcBasketExport">导出Word</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+    );
+
+    // 加入导出篮
+    $('#btn-add-basket').on('click', function () {
+        if (selectedIds.size === 0) { SJ.Utils.alert('请先勾选要加入导出篮的工作证'); return; }
+        var added = 0;
+        selectedIds.forEach(function (id) {
+            if (basket.indexOf(id) === -1) { basket.push(id); added++; }
+        });
+        saveBasket();
+        refreshBasketBadge();
+        if ($('#wcBasketPanel').hasClass('show')) renderBasket();
+        SJ.Utils.alert('已加入导出篮：' + added + ' 项');
+    });
+
+    // 显示/隐藏导出篮
+    $('#btn-show-basket').on('click', function () {
+        var $p = $('#wcBasketPanel');
+        if ($p.hasClass('show')) { $p.removeClass('show'); return; }
+        renderBasket();
+        $p.addClass('show');
+    });
+    $('#wcBasketClose').on('click', function () { $('#wcBasketPanel').removeClass('show'); });
+
+    // 移除单项
+    $('#wcBasketBody').on('click', '.btn-remove', function () {
+        basket.splice($(this).data('idx'), 1);
+        saveBasket();
+        refreshBasketBadge();
+        renderBasket();
+    });
+
+    // 清空
+    $('#wcBasketClear').on('click', function () {
+        if (!basket.length) return;
+        SJ.Utils.confirm('确定清空导出篮中的全部 ' + basket.length + ' 项吗？', function () {
+            basket = [];
+            saveBasket();
+            refreshBasketBadge();
+            renderBasket();
+        });
+    });
+
+    // 导出篮 → Word
+    $('#wcBasketExport').on('click', function () {
+        var map = {};
+        (SJ.Dao.list(SJ.KEYS.WORK_CARDS) || []).forEach(function (c) { map[c.id] = c; });
+        var cards = basket.map(function (id) { return map[id]; }).filter(Boolean);
+        if (!cards.length) { SJ.Utils.alert('导出篮中没有可导出的工作证'); return; }
+        exportWord(cards, '导出篮 ' + cards.length + ' 张');
+    });
+
+    refreshBasketBadge();
+
+    ensureAllTeacherCards();
+    renderTable();
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

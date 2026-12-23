@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="ink" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>师德与职业行为 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <style>
+        .te-dept-group { font-weight: 600; color: var(--ds-accent); background: var(--ds-bg-elev-2); }
+        .te-veto-row td { background: color-mix(in srgb, var(--ds-danger) 12%, transparent); }
+        .te-veto-badge { color: var(--ds-danger); font-weight: 700; font-size: 11px; }
+        .te-head-sub { font-size: 11px; font-weight: 400; color: var(--ds-text-3); }
+        .te-head-sub-sm { font-size: 10px; font-weight: 400; color: var(--ds-text-3); }
+    </style>
+    <script src="../assets/lib/xlsx.bundle.js"></script>
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+    <script src="../assets/lib/jquery.min.js"></script>
+    <script src="../assets/lib/bootstrap.bundle.min.js"></script>
+    <script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+    <script src="../assets/js/sj-datepicker.js?v=20261204q"></script>
+    <script src="../assets/js/excel-export.js?v=20261217b"></script>
+    <script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+    <script src="../assets/js/theme-switcher.js?v=20261201"></script>
+    <script src="../assets/js/ui.js?v=20261201c"></script>
+<input type="file" id="excelFile" accept=".xlsx,.xls" hidden>
+
+<script>
+SJ.onReady(function () {
+    if (!SJ.Auth.guard()) return;
+
+    var SECTION_CFG = {
+        key: 'evalEthics',
+        title: '师德与职业行为',
+        section: 'ethics',
+        cat: '师德与职业行为',
+        weight: 15,
+        desc: '爱国守法 · 爱岗敬业 · 关爱学生 · 为人师表',
+        hint: '依据教育部《新时代中小学教师职业行为十项准则》：师德失范一经认定实行“一票否决”（师德记0分、年度考核不合格）；师德得分率低于90%不得评为优秀。未录入的教师按合格（15分）计。'
+    };
+    // 导出专用标题：去掉 emoji，用于文件名与文件内首行标题
+    var EXPORT_TITLE = (window.ExcelExport && ExcelExport.stripEmoji) ? ExcelExport.stripEmoji(SECTION_CFG.title) : SECTION_CFG.title;
+
+    var $content = Layout.render(SECTION_CFG.key, {
+        title: SECTION_CFG.title + '（' + SECTION_CFG.weight + '分）',
+        breadcrumb: '系统首页 / 教师考核 / ' + SECTION_CFG.title
+    });
+    $content.addClass('is-fill');
+    var esc = SJ.Utils.escape;
+    var term = SJ.Utils.getCurrentTerm();
+
+    // 维度懒初始化
+    var INIT_FLAG = 'sj_teacher_eval_inited_v2';
+    function getItems() {
+        var all = SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_ITEMS) || [];
+        return all.filter(function (it) { return it.category === SECTION_CFG.cat; });
+    }
+    if (!localStorage.getItem(INIT_FLAG)) {
+        var allRaw = SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_ITEMS) || [];
+        if (allRaw.length === 0) {
+            SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_ITEMS, [
+                                                { id: SJ.Utils.genId('TI'), name: '爱国守法',       category: '师德与职业行为', maxScore: 4, weight: 4 },
+                { id: SJ.Utils.genId('TI'), name: '爱岗敬业',       category: '师德与职业行为', maxScore: 4, weight: 4 },
+                { id: SJ.Utils.genId('TI'), name: '关爱学生',       category: '师德与职业行为', maxScore: 4, weight: 4 },
+                { id: SJ.Utils.genId('TI'), name: '为人师表',       category: '师德与职业行为', maxScore: 3, weight: 3 },
+                { id: SJ.Utils.genId('TI'), name: '备课教案',       category: '教学常规',     maxScore: 10, weight: 10 },
+                { id: SJ.Utils.genId('TI'), name: '作业布置批改',   category: '教学常规',     maxScore: 8, weight: 8 },
+                { id: SJ.Utils.genId('TI'), name: '同步指导同步度', category: '教学常规',     maxScore: 7, weight: 7 },
+                { id: SJ.Utils.genId('TI'), name: '学情达成情况',   category: '教学成效',     maxScore: 10, weight: 10 },
+                { id: SJ.Utils.genId('TI'), name: '学生进步转化',   category: '教学成效',     maxScore: 8, weight: 8 },
+                { id: SJ.Utils.genId('TI'), name: '学科培优成果',   category: '教学成效',     maxScore: 7, weight: 7 },
+                { id: SJ.Utils.genId('TI'), name: '文明班级',       category: '德育管理', maxScore: 3,  weight: 3  },
+                { id: SJ.Utils.genId('TI'), name: '文明宿舍',       category: '德育管理', maxScore: 8,  weight: 8  },
+                { id: SJ.Utils.genId('TI'), name: '宿舍卫生',       category: '德育管理', maxScore: 2,  weight: 2  },
+                { id: SJ.Utils.genId('TI'), name: '内务整理',       category: '德育管理', maxScore: 2,  weight: 2  },
+                { id: SJ.Utils.genId('TI'), name: '就寝纪律',       category: '德育管理', maxScore: 2,  weight: 2  },
+                { id: SJ.Utils.genId('TI'), name: '安全用电',       category: '德育管理', maxScore: 2,  weight: 2  },
+                { id: SJ.Utils.genId('TI'), name: '环境区卫生',     category: '德育管理', maxScore: 3,  weight: 3  },
+                { id: SJ.Utils.genId('TI'), name: '两操',           category: '德育管理', maxScore: 20,  weight: 12  },
+                { id: SJ.Utils.genId('TI'), name: '纪律',           category: '德育管理', maxScore: 20,  weight: 0  },
+                { id: SJ.Utils.genId('TI'), name: '学生出勤',       category: '德育管理', maxScore: 20,  weight: 0  },
+                { id: SJ.Utils.genId('TI'), name: '校服',           category: '德育管理', maxScore: 2,  weight: 2  },
+                { id: SJ.Utils.genId('TI'), name: '校卡',           category: '德育管理', maxScore: 2,  weight: 2  },
+                { id: SJ.Utils.genId('TI'), name: '班级黑板报',     category: '德育管理', maxScore: 8,  weight: 8  },
+            ]);
+        }
+        localStorage.setItem(INIT_FLAG, '1');
+    }
+    // 移除「师德教研考勤」板块（改由「考勤管理」页面承担）
+    (function () {
+        var allItems = SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_ITEMS) || [];
+        var kept = allItems.filter(function (it) { return it.category !== '师德教研考勤'; });
+        if (kept.length !== allItems.length) SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_ITEMS, kept);
+    })();
+
+    // 基础数据
+    var teachers = SJ.Dao.listTeachersForEval(term);
+
+    // 轮次（全局数组 + term 字段隔离，禁止跨学期覆盖）
+    function getAllRounds() { return SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_ROUNDS) || []; }
+    function getRounds() { return SJ.Dao.listByTerm(SJ.KEYS.TEACHER_EVAL_ROUNDS, term); }
+    function getCurrentRound() {
+        var list = getRounds();
+        for (var i = 0; i < list.length; i++) if (list[i].status === 'active') return list[i];
+        return list[list.length - 1] || null;
+    }
+    // 每学期默认两个考核轮次：期中 / 期末（只补缺的，不动已有轮次；默认显示期中）
+    function ensureDefaultRound() {
+        var list = getRounds(), all = getAllRounds(), changed = false;
+        var today = new Date().toISOString().substring(0, 10);
+        function has(kw) { return list.some(function (r) { return (r.name || '').indexOf(kw) >= 0; }); }
+        // 历史轮次名残留的「官方」字样统一去除
+        all.forEach(function (r) {
+            if (r.term === term && r.name && r.name.indexOf('官方') >= 0) { r.name = r.name.replace(/官方/g, ''); changed = true; }
+        });
+        if (!has('期中')) {
+            all.forEach(function (r) { if (r.term === term && r.status === 'active') r.status = ''; });
+            all.push({ id: SJ.Utils.genId('RD'), term: term, name: term + '·期中考核', date: today, status: 'active' });
+            changed = true;
+        }
+        if (!has('期末')) { all.push({ id: SJ.Utils.genId('RD'), term: term, name: term + '·期末考核', date: today, status: '' }); changed = true; }
+        if (changed) SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_ROUNDS, all);
+    }
+
+    // 页面骨架
+    $content.html(
+        '<div class="page-header">' +
+          '<div class="page-head-text">' +
+            '<h1 class="page-title">' + SECTION_CFG.title + '（' + SECTION_CFG.weight + '分）</h1>' +
+            '<p class="page-desc">' + SECTION_CFG.desc + '</p>' +
+          '</div>' +
+          '<div class="ds-head-actions">' +
+            '<button class="btn btn-primary btn-sm" id="te-new-round"><i class="bi bi-plus-lg"></i> 新建轮次</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="panel is-fill">' +
+          '<div class="panel-toolbar">' +
+            '<div class="search-box">' +
+              '<label class="form-label" for="te-round">考核轮次</label>' +
+              '<select class="form-select form-select-sm" id="te-round"></select>' +
+              '<button class="btn btn-outline-secondary btn-sm" id="te-rename-round">重命名</button>' +
+              '<button class="btn btn-outline-danger btn-sm" id="te-del-round">删除</button>' +
+            '</div>' +
+            '<div class="btn-group-action">' +
+              '<span class="text-muted small" id="te-save-status"></span>' +
+              '<button class="btn btn-outline-secondary btn-sm" id="te-template">下载模板</button>' +
+              '<button class="btn btn-outline-info btn-sm" id="te-import">导入Excel</button>' +
+              '<button class="btn btn-outline-success btn-sm" id="te-export">导出Excel</button>' +
+              '<button class="btn btn-outline-danger btn-sm" id="te-clear">清除评分</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="table-card">' +
+            '<table class="data-table">' +
+              '<thead id="te-entry-head"></thead>' +
+              '<tbody id="te-entry-body"><tr><td class="empty-tip">选择考核轮次 → 自动载入教师开始评分</td></tr></tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>'
+    );
+
+    // 下拉初始化
+    function refreshRoundSelects() {
+        ensureDefaultRound();
+        var rounds = getRounds();
+        var cur = getCurrentRound();
+        var html = '';
+        rounds.forEach(function (r) {
+            html += '<option value="' + r.id + '">' + esc(r.name) + (r.status === 'active' ? ' 🔵' : ' ✅') + '</option>';
+        });
+        $('#te-round').html(html);
+        if (cur) $('#te-round').val(cur.id);
+    }
+    refreshRoundSelects();
+
+    // ========== 轮次名称输入弹窗（替代浏览器 prompt） ==========
+    $('body').append('<div class="modal fade" id="teRoundModal" tabindex="-1" aria-label="轮次名称设置">' +
+        '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
+        '<div class="modal-header py-2"><h6 class="modal-title" id="teRoundModalTitle">轮次</h6>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+        '<div class="modal-body py-2"><input type="text" class="form-control form-control-sm" id="teRoundModalInput" placeholder="请输入轮次名称"></div>' +
+        '<div class="modal-footer py-2">' +
+        '<button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="teRoundModalOk">确定</button>' +
+        '</div></div></div></div>');
+    var roundModalCb = null;
+    function askRoundName(title, defVal, cb) {
+        roundModalCb = cb;
+        $('#teRoundModalTitle').text(title);
+        $('#teRoundModalInput').val(defVal || '');
+        var el = document.getElementById('teRoundModal');
+        (bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el)).show();
+        setTimeout(function () { $('#teRoundModalInput').trigger('focus').select(); }, 200);
+    }
+    $(document).on('click', '#teRoundModalOk', function () {
+        var v = $.trim($('#teRoundModalInput').val() || '');
+        if (!v) { $('#teRoundModalInput').trigger('focus'); return; }
+        bootstrap.Modal.getInstance(document.getElementById('teRoundModal')).hide();
+        if (roundModalCb) roundModalCb(v);
+    });
+    $(document).on('keydown', '#teRoundModalInput', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); $('#teRoundModalOk').trigger('click'); }
+    });
+
+    // ========== 轮次重命名 / 删除 ==========
+    $('#te-rename-round').on('click', function () {
+        var id = $('#te-round').val();
+        if (!id) return;
+        var arr = getAllRounds();
+        var cur = arr.filter(function (r) { return r.id === id; })[0];
+        if (!cur) return;
+        askRoundName('重命名轮次', cur.name, function (name) {
+            cur.name = name;
+            SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_ROUNDS, arr);
+            refreshRoundSelects();
+            $('#te-round').val(id);
+            loadEntries();
+        });
+    });
+    $('#te-del-round').on('click', function () {
+        var id = $('#te-round').val();
+        if (!id) return;
+        var arr = getRounds();
+        if (arr.length <= 1) { SJ.Utils.alert('至少保留一个考核轮次'); return; }
+        var allRounds = getAllRounds();
+        var cur = allRounds.filter(function (r) { return r.id === id; })[0];
+        SJ.AdminGuard.requireAuth('删除考核轮次', function () {
+        SJ.Utils.confirm('确定删除轮次「' + (cur ? cur.name : '') + '」？\n该轮次下所有评分记录将一并删除，不可恢复。', function () {
+            SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_ROUNDS, allRounds.filter(function (r) { return r.id !== id; }));
+            // 按全部学期记录过滤，避免误删其他学期数据
+            var recs = (SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || []).filter(function (r) { return r.roundId !== id; });
+            SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_RECORDS, recs);
+            refreshRoundSelects();
+            loadEntries();
+        });
+        });
+    });
+
+    // 新建轮次（系统弹窗输入名称）
+    $('#te-new-round').on('click', function () {
+        askRoundName('新建考核轮次', term + '·期末考核', function (name) {
+            var arr = getAllRounds();
+            arr.push({ id: SJ.Utils.genId('RD'), term: term, name: name, date: new Date().toISOString().substring(0, 10), status: 'active' });
+            SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_ROUNDS, arr);
+            refreshRoundSelects();
+            loadEntries();
+            SJ.Utils.alert('✅ 轮次创建成功');
+        });
+    });
+
+    // ========== 载入 ==========
+    function renderEntryHead() {
+        var curItems = getItems();
+        var head = '<tr><th style="width:var(--ds-col-w-40);">序号</th><th style="width:var(--ds-col-w-88);">工号</th><th style="width:var(--ds-col-w-90);">姓名</th><th style="width:var(--ds-col-w-50);">性别</th>';
+        curItems.forEach(function (it) {
+            head += '<th class="cat-' + esc(it.category) + '" style="min-width:var(--ds-col-w-110);">' + esc(it.name) +
+                '<div class="te-head-sub">满分' + it.maxScore + ' / ' + it.weight + '%</div></th>';
+        });
+        head += '<th style="width:var(--ds-col-w-100);">板块加权</th>' +
+                '<th style="width:var(--ds-col-w-80);">师德失范<div class="te-head-sub-sm">一票否决</div></th>' +
+                '<th style="min-width:var(--ds-col-w-130);">备注</th></tr>';
+        $('#te-entry-head').html(head);
+    }
+
+    function recalcRow($row, curItems) {
+        var veto = $row.find('.te-veto').prop('checked');
+        var weightedSum = 0;
+        curItems.forEach(function (it) {
+            var v = parseFloat($row.find('.te-cell[data-item="' + it.id + '"]').val());
+            if (!isNaN(v) && it.maxScore > 0) {
+                v = Math.min(it.maxScore, Math.max(0, v));
+                weightedSum += (v / it.maxScore) * (it.weight || it.maxScore);
+            }
+        });
+        var total = veto ? 0 : Math.round(weightedSum * 10) / 10;
+        $row.find('.te-row-total').html(total + (veto ? ' <span class="te-veto-badge">（失范）</span>' : ''));
+        $row.toggleClass('te-veto-row', veto);
+    }
+
+    // 空数据守卫：无当前轮次师德评分记录时禁用「导出」「清除」
+    function hasSectionRecords() {
+        var roundId = $('#te-round').val();
+        var curItems = getItems();
+        var itemIds = {};
+        curItems.forEach(function (it) { itemIds[it.id] = true; });
+        return (SJ.Dao.listByTerm(SJ.KEYS.TEACHER_EVAL_RECORDS, term) || []).some(function (r) {
+            if (r.roundId !== roundId) return false;
+            if (r.sectionKey === SECTION_CFG.section) return true;
+            return !!(r.scores && Object.keys(r.scores).some(function (id) { return itemIds[id]; }));
+        });
+    }
+    function syncActionGuard() {
+        var has = hasSectionRecords();
+        SJ.Utils.emptyActionGuard(!has, ['#te-export'], []);
+        SJ.Utils.emptyActionGuard(!has, [], ['#te-clear']);
+    }
+
+    // ========== 载入（页面打开/筛选变化时自动执行） ==========
+    function loadEntries() {
+        var roundId = $('#te-round').val();
+        syncActionGuard();
+        var curItems = getItems();
+        if (!roundId) { SJ.Utils.alert('请先选择考核轮次'); return; }
+        if (curItems.length === 0) { SJ.Utils.alert('师德维度缺失，请刷新页面后重试'); return; }
+
+        var list = teachers;
+        if (list.length === 0) { $('#te-entry-body').html('<tr><td class="empty-tip">没有可选教师</td></tr>'); return; }
+
+        // 师德记录：sectionKey==='ethics'，或历史记录中 scores 含师德维度 id
+        var itemIds = {};
+        curItems.forEach(function (it) { itemIds[it.id] = true; });
+        var recMap = {};
+        (SJ.Dao.listByTerm(SJ.KEYS.TEACHER_EVAL_RECORDS, term) || []).forEach(function (r) {
+            if (r.roundId !== roundId) return;
+            var isEthics = (r.sectionKey === 'ethics');
+            if (!isEthics && r.scores) {
+                isEthics = Object.keys(r.scores).some(function (id) { return itemIds[id]; });
+            }
+            if (isEthics) recMap[r.teacherId] = r;
+        });
+
+        renderEntryHead();
+        var rows = list.map(function (t, idx) {
+            var r = recMap[t.id];
+            var veto = !!(r && r.ethics_veto);
+            var tds = '<td>' + (idx + 1) + '</td>' +
+                '<td class="col-code">' + esc(t.teacherNo || '—') + '</td>' +
+                '<td><b>' + esc(t.name || '') + '</b></td>' +
+                '<td>' + esc(t.gender || '') + '</td>';
+            curItems.forEach(function (it) {
+                var v = r && r.scores && r.scores[it.id] !== undefined ? r.scores[it.id] : '';
+                tds += '<td><input type="number" class="form-control te-cell" min="0" max="' + it.maxScore +
+                    '" data-item="' + it.id + '" data-max="' + it.maxScore + '" data-weight="' + it.weight +
+                    '" value="' + esc(v) + '"></td>';
+            });
+            tds += '<td class="te-row-total">' + (r && r.ethics_total !== undefined ? r.ethics_total : '') + '</td>' +
+                   '<td class="col-num"><input type="checkbox" class="form-check-input te-veto"' + (veto ? ' checked' : '') + '></td>' +
+                   '<td><input type="text" class="form-control te-row-remark" value="' + esc(r ? (r.remark || '') : '') + '"></td>';
+            return '<tr data-teacher="' + t.id + '">' + tds + '</tr>';
+        }).join('');
+        $('#te-entry-body').html(rows);
+        $('#te-entry-body tr[data-teacher]').each(function () { recalcRow($(this), curItems); });
+
+        // 即时计算（输入值按 0~满分 夹取，防止越界分值）+ 实时自动保存
+        $('#te-entry-body').off('input change', '.te-cell, .te-veto, .te-row-remark')
+            .on('input', '.te-cell', function () {
+                recalcRow($(this).closest('tr'), curItems);
+                scheduleAutoSave();
+            })
+            .on('change', '.te-cell', function () {
+                var max = parseFloat($(this).attr('data-max')) || 100;
+                var v = parseFloat($(this).val());
+                if (!isNaN(v)) {
+                    v = Math.min(max, Math.max(0, v));
+                    $(this).val(v);
+                }
+                recalcRow($(this).closest('tr'), curItems);
+                scheduleAutoSave();
+            })
+            .on('change', '.te-veto', function () {
+                recalcRow($(this).closest('tr'), curItems);
+                scheduleAutoSave();
+            })
+            .on('input', '.te-row-remark', function () {
+                scheduleAutoSave();
+            });
+    }
+
+    // 筛选条件变化自动载入；页面打开默认显示
+    $('#te-round').on('change', loadEntries);
+    loadEntries();
+
+    // ========== 保存（实时自动保存，无按钮） ==========
+    function saveCurrentRows(silent) {
+        var roundId = $('#te-round').val();
+        if (!roundId) return;
+        var curItems = getItems();
+        var itemIds = {};
+        curItems.forEach(function (it) { itemIds[it.id] = true; });
+        // 用全局数组读写，避免跨学期/其他板块记录被覆盖
+        var records = SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || [];
+        var existing = {};
+        records.forEach(function (r) {
+            if (r.roundId !== roundId) return;
+            var isEthics = (r.sectionKey === 'ethics');
+            if (!isEthics && r.scores) {
+                isEthics = Object.keys(r.scores).some(function (id) { return itemIds[id]; });
+            }
+            if (isEthics) existing[r.teacherId] = r;
+        });
+
+        var changed = 0, removed = 0;
+        $('#te-entry-body tr[data-teacher]').each(function () {
+            var $row = $(this);
+            var teacherId = $row.data('teacher');
+            var scores = {}, hasAny = false;
+            curItems.forEach(function (it) {
+                var v = $row.find('.te-cell[data-item="' + it.id + '"]').val();
+                if (v !== '' && v !== undefined) {
+                    var num = parseFloat(v);
+                    if (!isNaN(num)) { scores[it.id] = Math.min(it.maxScore, Math.max(0, num)); hasAny = true; }
+                }
+            });
+            var veto = $row.find('.te-veto').prop('checked');
+            var remark = $.trim($row.find('.te-row-remark').val());
+            var total = 0;
+            curItems.forEach(function (it) {
+                if (scores[it.id] !== undefined && it.maxScore > 0) total += (scores[it.id] / it.maxScore) * (it.weight || it.maxScore);
+            });
+            total = veto ? 0 : Math.round(total * 10) / 10;
+
+            var rec = existing[teacherId];
+            if (hasAny || veto || remark) {
+                if (rec) {
+                    rec.scores = scores;
+                    rec.ethics_total = total;
+                    rec.ethics_veto = veto;
+                    rec.sectionKey = 'ethics';
+                    rec.sectionWeight = SECTION_CFG.weight;
+                    rec.remark = remark;
+                } else {
+                    records.push({
+                        id: SJ.Utils.genId('TR'),
+                        term: term,
+                        roundId: roundId,
+                        teacherId: teacherId,
+                        evaluator: '师德考核',
+                        scores: scores,
+                        ethics_total: total,
+                        ethics_veto: veto,
+                        sectionWeight: SECTION_CFG.weight,
+                        sectionKey: 'ethics',
+                        remark: remark
+                    });
+                }
+                changed++;
+            } else if (rec) {
+                // 全部清空且未勾选失范 → 删除该教师的师德记录（回到"未录入按合格计"）
+                records = records.filter(function (r) { return r.id !== rec.id; });
+                removed++;
+            }
+        });
+        SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_RECORDS, records);
+        if (!silent) SJ.Utils.alert('✅ 保存成功 ' + changed + ' 条记录' + (removed ? '，清空 ' + removed + ' 条' : ''));
+        return changed;
+    }
+
+    var _autoSaveTimer = null;
+    var _saveStatusTimer = null;
+    function scheduleAutoSave() {
+        if (_autoSaveTimer) clearTimeout(_autoSaveTimer);
+        $('#te-save-status').text('正在保存…').css('color', 'var(--ds-text-3)');
+        _autoSaveTimer = setTimeout(function () {
+            _autoSaveTimer = null;
+            var n = saveCurrentRows(true);
+            syncActionGuard();
+            var $st = $('#te-save-status');
+            $st.text('✓ 已自动保存 ' + n + ' 条').css('color', 'var(--ds-ok)');
+            if (_saveStatusTimer) clearTimeout(_saveStatusTimer);
+            _saveStatusTimer = setTimeout(function () { $st.text(''); }, 2000);
+        }, 400);
+    }
+    window.addEventListener('beforeunload', function () {
+        if (_autoSaveTimer) { clearTimeout(_autoSaveTimer); _autoSaveTimer = null; saveCurrentRows(true); }
+    });
+
+    // ========== 模板 / 导入 / 导出 ==========
+    var TEMPLATE_COLS = ['序号', '姓名', '性别'];
+
+    $('#te-template').on('click', function () {
+        var curItems = getItems();
+        var headers = TEMPLATE_COLS.slice();
+        curItems.forEach(function (it) { headers.push(it.name + '(满分' + it.maxScore + ')'); });
+        headers.push('师德失范(填“是”一票否决)');
+        headers.push('备注');
+        var COLS = headers.length;
+        var rows = [headers.slice()];
+        teachers.forEach(function (t, idx) {
+            var row = [(idx + 1), t.name || '', t.gender || ''];
+            curItems.forEach(function () { row.push(''); });
+            row.push(''); row.push('');
+            rows.push(row);
+        });
+        var aoa = [[ExcelExport.buildExportTitle(term, EXPORT_TITLE + '评分表')]].concat(rows);
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }];
+        ws['!cols'] = ExcelExport.autoColWidths(aoa, 1);
+        ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { hasFooter: false });
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, SECTION_CFG.title);
+        ExcelExport.saveWorkbook(wb, ExcelExport.makeFileName(term, EXPORT_TITLE + '评分表', '模板'));
+    });
+
+    // 清空当前轮次的师德与职业行为评分记录
+    $('#te-clear').on('click', function () {
+        var roundId = $('#te-round').val();
+        if (!roundId) { SJ.Utils.alert('请先选择考核轮次'); return; }
+        var records = SJ.Dao.listByTerm(SJ.KEYS.TEACHER_EVAL_RECORDS, term) || [];
+        var matches = records.filter(function (r) {
+            return r.roundId === roundId && r.sectionKey === SECTION_CFG.section;
+        });
+        if (matches.length === 0) { SJ.Utils.alert('当前轮次没有已保存的' + SECTION_CFG.title + '评分，无需清空'); return; }
+        SJ.Utils.confirm('确认清空当前轮次「' + (getCurrentRound() || {}).name + '」的 ' + matches.length + ' 条' + SECTION_CFG.title + '评分记录吗？\n\n⚠ 此操作将直接删除，不可恢复！', function () {
+            SJ.AdminGuard.requireAuth('清空' + SECTION_CFG.title + '评分', function () {
+                var remain = records.filter(function (r) {
+                    return !(r.roundId === roundId && r.sectionKey === SECTION_CFG.section);
+                });
+                SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_RECORDS, remain);
+                loadEntries();
+                SJ.Utils.alert('✅ 已清空 ' + matches.length + ' 条' + SECTION_CFG.title + '评分记录', 'success');
+            });
+        });
+    });
+
+    $('#te-export').on('click', function () {
+        if (!hasSectionRecords()) { SJ.Utils.alert('暂无数据，无法导出', 'warning'); return; }
+        var curItems = getItems();
+        var list = $('#te-entry-body tr[data-teacher]');
+        if (!list.length) { SJ.Utils.alert('暂无已载入的教师'); return; }
+        var headers = TEMPLATE_COLS.slice();
+        curItems.forEach(function (it) { headers.push(it.name + '(满分' + it.maxScore + ')'); });
+        headers.push('板块加权'); headers.push('师德失范'); headers.push('备注');
+        var COLS = headers.length;
+        var rows = [headers.slice()];
+        list.each(function () {
+            var $tr = $(this);
+            var tds = $tr.find('td');
+            var row = [tds.eq(0).text(), tds.eq(1).text(), tds.eq(2).text(), tds.eq(3).text(), tds.eq(4).text()];
+            curItems.forEach(function (it) {
+                row.push($tr.find('.te-cell[data-item="' + it.id + '"]').val());
+            });
+            row.push($tr.find('.te-row-total').text());
+            row.push($tr.find('.te-veto').prop('checked') ? '是' : '');
+            row.push($tr.find('.te-row-remark').val());
+            rows.push(row);
+        });
+        var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '';
+        var aoa = [[ExcelExport.buildExportTitle(term, EXPORT_TITLE + '评分表')]].concat(rows);
+        var foot = ExcelExport.appendFooterRows(aoa, COLS, schoolName);
+        var ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }].concat(foot.merges);
+        ws['!cols'] = ExcelExport.autoColWidths(aoa, 1, aoa.length - 4);
+        ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, {});
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, SECTION_CFG.title);
+        ExcelExport.saveWorkbook(wb, ExcelExport.makeFileName(term, EXPORT_TITLE + '评分表', '导出'));
+    });
+
+    $('#te-import').on('click', function () { $('#excelFile').click(); });
+    $('#excelFile').on('change', function () {
+        var file = this.files[0]; if (!file) return;
+        var curItems = getItems();
+        var reader = new FileReader();
+        reader.onerror = function () { try { SJ.Utils.alert('文件读取失败，请重试'); } catch (e) { alert('文件读取失败，请重试'); } };
+        reader.onload = function (e) {
+            var wb = XLSX.read(e.target.result, { type: 'array' });
+            var sheet = wb.Sheets[wb.SheetNames[0]];
+            var data = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+            if (data.length < 2) { SJ.Utils.alert('Excel 无有效数据'); return; }
+            // 自动定位表头行（跳过标题行）：找到含「姓名」的行
+            var headerIdx = 0;
+            for (var hi = 0; hi < Math.min(5, data.length); hi++) {
+                if (data[hi] && data[hi].some(function (c) { return String(c || '').replace(/[\(（].*[\)）]/g, '').replace(/\s/g, '') === '姓名'; })) { headerIdx = hi; break; }
+            }
+            var header = data[headerIdx];
+            var idx = { name: -1, teacherNo: -1, department: -1, veto: -1 };
+            header.forEach(function (h, i) {
+                var s = String(h).replace(/[\(（].*[\)）]/g, '').replace(/\s/g, '');
+                if (s === '姓名') idx.name = i;
+                if (s === '工号' || s === '教师工号') idx.teacherNo = i;
+                if (s === '部门') idx.department = i;
+                if (s === '师德失范') idx.veto = i;
+                curItems.forEach(function (it) {
+                    var tn = it.name.replace(/\s/g, '');
+                    if (s === tn) idx[it.id] = i;
+                });
+            });
+            if (idx.name < 0 && idx.teacherNo < 0) { SJ.Utils.alert('Excel 中缺少「姓名」或「工号」列'); return; }
+
+            var byNo = {};
+            var byName = {};
+            var byNameDept = {};
+            teachers.forEach(function (t) {
+                if (t.teacherNo) byNo[t.teacherNo] = t.id;
+                if (t.name) {
+                    byName[t.name] = t.id;
+                    byNameDept[t.name + '|' + (t.department || '')] = t.id;
+                }
+            });
+
+            var roundId = $('#te-round').val();
+            if (!roundId) { SJ.Utils.alert('请先选择考核轮次'); return; }
+            var records = SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || [];
+            var itemIds = {};
+            curItems.forEach(function (it) { itemIds[it.id] = true; });
+            var existing = {};
+            records.forEach(function (r) {
+                if (r.roundId !== roundId) return;
+                var isEthics = (r.sectionKey === 'ethics');
+                if (!isEthics && r.scores) {
+                    isEthics = Object.keys(r.scores).some(function (id) { return itemIds[id]; });
+                }
+                if (isEthics) existing[r.teacherId] = r;
+            });
+            var matched = 0;
+            var errors = [], warnings = [], pending = [];
+
+            for (var r = headerIdx + 1; r < data.length; r++) {
+                var row = data[r];
+                if (!row) continue;
+                var tno = idx.teacherNo >= 0 ? String(row[idx.teacherNo] || '').trim() : '';
+                var nm = idx.name >= 0 ? String(row[idx.name] || '').trim() : '';
+                var dept = idx.department >= 0 ? String(row[idx.department] || '').trim() : '';
+                if (!tno && !nm) continue;
+                // 工号优先精确匹配；无工号时按 姓名+部门 匹配，避免重名串号
+                var teacherId = tno ? byNo[tno] : '';
+                if (!teacherId && nm) teacherId = byNameDept[nm + '|' + dept] || byName[nm];
+                if (!teacherId) { errors.push('第' + (r + 1) + '行：找不到教师「' + (dept ? dept + ' ' : '') + (nm || tno) + '」'); continue; }
+                var scores = {}; var hasAny = false;
+                curItems.forEach(function (it) {
+                    var ci = idx[it.id];
+                    if (ci >= 0 && row[ci] !== undefined && row[ci] !== null && row[ci] !== '') {
+                        var num = parseFloat(row[ci]);
+                        if (!isNaN(num)) { scores[it.id] = Math.min(it.maxScore, Math.max(0, num)); hasAny = true; }
+                    }
+                });
+                var vetoRaw = idx.veto >= 0 ? String(row[idx.veto] || '').trim() : '';
+                var veto = /^(是|√|✔|1|Y|y|yes|YES)$/.test(vetoRaw);
+                if (!hasAny && !veto) { warnings.push(SJ.Utils.escape('第' + (r + 1) + '行：' + (nm || tno) + ' 无可导入的分数，已跳过')); continue; }
+
+                // 同步计算板块加权分，确保导入后排名与页面显示一致
+                var sectionTotal = 0;
+                curItems.forEach(function (it) {
+                    if (scores[it.id] !== undefined && it.maxScore > 0) {
+                        sectionTotal += (scores[it.id] / it.maxScore) * (it.weight || it.maxScore);
+                    }
+                });
+                sectionTotal = veto ? 0 : Math.round(sectionTotal * 10) / 10;
+
+                pending.push({ teacherId: teacherId, scores: scores, sectionTotal: sectionTotal, veto: veto });
+                matched++;
+            }
+
+            if (!pending.length && !errors.length) { SJ.Utils.alert('未匹配到可导入的数据（请检查工号/姓名）', 'warning'); return; }
+
+            SJ.Utils.importConfirm({
+                title: '导入' + EXPORT_TITLE + '评分',
+                summary: '本次共 <b>' + matched + '</b> 位教师可导入',
+                errors: errors,
+                warnings: warnings,
+                okText: '确认导入',
+                onConfirm: function () {
+                    pending.forEach(function (p) {
+                        var rec = existing[p.teacherId];
+                        if (rec) {
+                            rec.scores = p.scores;
+                            rec.ethics_total = p.sectionTotal;
+                            rec.ethics_veto = p.veto;
+                            rec.sectionKey = 'ethics';
+                            rec.sectionWeight = SECTION_CFG.weight;
+                        } else {
+                            var newRec = {
+                                id: SJ.Utils.genId('TR'), term: term, roundId: roundId, teacherId: p.teacherId, evaluator: '师德考核',
+                                scores: p.scores, ethics_total: p.sectionTotal, ethics_veto: p.veto,
+                                sectionWeight: SECTION_CFG.weight, sectionKey: 'ethics', remark: ''
+                            };
+                            records.push(newRec);
+                            existing[p.teacherId] = newRec;
+                        }
+                    });
+                    SJ.Dao.save(SJ.KEYS.TEACHER_EVAL_RECORDS, records);
+                    $('#excelFile').val('');
+                    loadEntries();
+                    SJ.Utils.alert('✅ 导入成功 ' + matched + ' 人', 'success');
+                }
+            });
+        };
+        reader.readAsArrayBuffer(file);
+    });
+});
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>

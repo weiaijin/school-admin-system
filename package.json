@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "jszip": "^3.10.2",
+    "xlsx": "^0.18.5",
+    "xlsx-js-style": "^1.2.0"
+  }
+}

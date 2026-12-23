@@ -1,0 +1,1301 @@
+<!--
+ * ===================================================================
+ * uniform-ledger.html  校服台账（校服物品统计）
+ *
+ * 用于登记、统计学校校服类物品：书包、鞋子、袜子、领带、正装、运动装等。
+ * 自动汇总物品种类、总数量与总价值。编号系统自动生成（XF-xxxx，一物一号
+ * 不可重复），支持分类筛选、搜索、新增/编辑/删除、Excel 导入导出。
+ * 并按学期隔离、支持按月查看；每项物品可登记出入库流水（入库/出库/发放/
+ * 损坏，含时间点、数量、经办人、备注），库存 = 数量 + 流水增减，超出库存
+ * 时自动拦截。
+ *
+ * 数据模型（sj_uniform_items_v1，按学期存储 —— {学期: [记录]}）：
+ *   核心字段：id, code(物品编号 XF-xxxx，系统自动生成，唯一), name(物品名称),
+ *             category(类别), spec(规格尺码), unit(单位), qty(数量),
+ *             unitPrice(单价), location(存放地点), custodian(保管人),
+ *             status(状态: 在库/已发放/破损/报废),
+ *             remark(备注), flows[](出入库流水), createdAt, updatedAt
+ * ===================================================================
+-->
+<html lang="zh-CN" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    <!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>校服台账管理 - 榮玲康胶队中小学师生管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261217a" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css?v=20261217c" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <style>
+      /* 台账页私有：仅令牌；行内编辑单元格 / 状态徽章 / 统计 / 汇总行 / 底部增加行条 */
+      .al-cell{width:100%;box-sizing:border-box;border:1px solid transparent;background:transparent;padding:2px 4px;font-size:var(--ds-fs-sm);border-radius:var(--ds-r-2);color:var(--ds-text);line-height:18px;text-align:center}
+      .al-cell:hover{border-color:var(--ds-line-2);background:var(--ds-bg-hover)}
+      .al-cell:focus{border-color:var(--ds-accent);background:var(--ds-bg-elev-2);outline:0;box-shadow:var(--ds-ring)}
+      .al-cell::placeholder{color:var(--ds-text-3)}
+      .al-cell[data-f="name"]{font-weight:600}
+      select.al-cell{appearance:none;padding-right:4px;cursor:pointer}
+      .al-badge{display:inline-block;padding:2px 9px;border-radius:10px;font-size:var(--ds-fs-xs);font-weight:600;white-space:nowrap;border:1px solid transparent}
+      .al-badge-inuse,.al-badge-good{background:color-mix(in srgb,var(--ds-ok) 16%,transparent);color:var(--ds-ok);border-color:color-mix(in srgb,var(--ds-ok) 35%,transparent)}
+      .al-badge-idle{background:var(--ds-bg-elev-3);color:var(--ds-text-3);border-color:var(--ds-line)}
+      .al-badge-repair{background:color-mix(in srgb,var(--ds-warn) 16%,transparent);color:var(--ds-warn);border-color:color-mix(in srgb,var(--ds-warn) 35%,transparent)}
+      .al-badge-damaged{background:color-mix(in srgb,var(--ds-danger) 16%,transparent);color:var(--ds-danger);border-color:color-mix(in srgb,var(--ds-danger) 35%,transparent)}
+      .al-badge-scrapped{background:color-mix(in srgb,var(--ds-danger) 16%,transparent);color:var(--ds-danger);border-color:color-mix(in srgb,var(--ds-danger) 35%,transparent)}
+      .al-stat-row{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+      .al-stat{display:flex;flex-direction:row;align-items:baseline;gap:8px;white-space:nowrap}
+      .al-stat .lbl{color:var(--ds-text-3);font-size:var(--ds-fs-xs)}
+      .al-stat .val{font-size:var(--ds-fs-lg);font-weight:700}
+      .al-stat .v-blue{color:var(--ds-accent)}
+      .al-stat .v-green{color:var(--ds-ok)}
+      .al-stat .v-orange{color:var(--ds-warn)}
+      .al-stat .v-red{color:var(--ds-danger)}
+      .al-addrow-bar{position:sticky;bottom:0;left:0;width:100%;z-index:6;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;border-top:1px solid var(--ds-line);background:var(--ds-bg-elev-1)}
+      .al-addrow-bar .tip{color:var(--ds-text-3);font-size:var(--ds-fs-xs)}
+      .al-summary-row td{background:var(--ds-bg-elev-2);font-weight:700;color:var(--ds-text-2);position:sticky;bottom:36px;z-index:5;text-align:center}
+      .row-scrapped td{color:var(--ds-text-3)}
+      .row-scrapped .col-name{text-decoration:line-through}
+      .col-money{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+      .al-bd-cnt{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--ds-bg-elev-3);color:var(--ds-danger);font-size:var(--ds-fs-xs);font-weight:700;line-height:16px}
+      .al-bd-cnt:empty{display:none}
+      .num-accent{color:var(--ds-accent);font-variant-numeric:tabular-nums;font-weight:700}
+      .imp-detail{max-height:340px;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-2)}
+      .imp-detail-box{margin-bottom:8px}
+      .al-sub{font-size:var(--ds-fs-xs);color:var(--ds-text-3)}
+      .al-month-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+      .al-month-label{font-size:var(--ds-fs-sm);color:var(--ds-text-2);font-weight:700}
+      .al-summary-label{text-align:right}
+
+    </style>
+<script src="../assets/js/legacy-shell-boot.js?v=20261217a"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../榮玲康胶队中小学管理系统.png" alt=""><span class="sj-tb-brand">学校师生学籍管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 新增/编辑 校服物品 弹窗 -->
+<div class="modal fade" id="ufItemModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="uf-modal-title">新增校服物品</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2">
+          <div class="col-md-3">
+            <label class="form-label">物品编号（系统自动，一物一号）</label>
+            <input type="text" class="form-control" id="uf-f-code" placeholder="保存后自动生成 XF-xxxx" readonly>
+          </div>
+          <div class="col-md-5">
+            <label class="form-label">物品名称 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="uf-f-name" placeholder="如：双肩书包、白色运动鞋">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">类别</label>
+            <select class="form-select" id="uf-f-category"></select>
+          </div>
+        </div>
+        <div class="row g-2">
+          <div class="col-md-4">
+            <label class="form-label">规格尺码</label>
+            <input type="text" class="form-control" id="uf-f-spec" placeholder="如：S/M/L、36码、均码（选填）">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">单位</label>
+            <select class="form-select" id="uf-f-unit"></select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">数量</label>
+            <input type="number" step="1" min="0" class="form-control" id="uf-f-qty" placeholder="0">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">单价（元）</label>
+            <input type="number" step="0.01" min="0" class="form-control" id="uf-f-price" placeholder="0.00">
+          </div>
+        </div>
+        <div class="row g-2">
+          <div class="col-md-6">
+            <label class="form-label">存放地点</label>
+            <input type="text" class="form-control" id="uf-f-location" placeholder="如：总务处仓库2号架（选填）">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">保管人</label>
+            <input type="text" class="form-control" id="uf-f-custodian" placeholder="选填">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">状态</label>
+            <select class="form-select" id="uf-f-status"></select>
+          </div>
+        </div>
+        <div class="row g-2">
+          <div class="col-md-8">
+            <label class="form-label">备注</label>
+            <input type="text" class="form-control" id="uf-f-remark" placeholder="颜色、供应商、批次等（选填）">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">登记日期（决定「按月查看」月份）</label>
+            <input type="date" class="form-control" id="uf-f-date">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="uf-btn-save">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 导入预览确认弹窗 -->
+<div class="modal fade" id="ufImportModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">校服台账导入确认</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div id="uf-imp-summary" class="mb-2"></div>
+        <div id="uf-imp-error" class="mb-2"></div>
+        <div id="uf-imp-warn" class="mb-2"></div>
+        <div id="uf-imp-detail" class="imp-detail"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-sm btn-primary" id="uf-imp-ok">确认导入</button>
+      </div>
+    </div>
+  </div>
+</div>
+<input type="file" id="ufImportFile" accept=".xlsx,.xls" class="d-none">
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261223a"></script>
+<script src="../assets/js/legacy-auth.js?v=20261217a"></script>
+<script src="../assets/js/legacy-modals.js?v=20261217a"></script>
+<script src="../assets/js/legacy-dropdown.js?v=20261217a"></script>
+<script src="../assets/js/legacy-sysmodal.js?v=20261217a"></script>
+<script src="../assets/js/layout.js?v=20261217h"></script>
+<script src="../assets/js/data-package.js?v=20261223e"></script>
+    <script src="../assets/js/theme-switcher.js?v=20261201"></script>
+    <script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261217b"></script>
+<script src="../assets/js/ledger-kit.js?v=20261217a"></script>
+<script>
+(function () {
+    'use strict';
+    // 台账公共逻辑：统一由 assets/js/ledger-kit.js 提供（SJ.LedgerKit）
+    var __lk = SJ.LedgerKit.create({
+        get STORE_KEY() { return STORE_KEY; },
+        get CATEGORIES() { return CATEGORIES; },
+        get CELL_MIN() { return CELL_MIN; },
+        get CELL_MAX() { return CELL_MAX; },
+        get EXPORT_COL_W() { return EXPORT_COL_W; },
+        get FLOW_TYPES() { return FLOW_TYPES; },
+        get viewMonth() { return viewMonth; },
+        get flowItemId() { return flowItemId; },
+        getData: function () { return getData(); },
+        refreshView: function () { refreshView(); },
+        renderFlowBody: function () { renderFlowBody(); },
+    });
+    var getFlows = __lk.getFlows, flowDirOf = __lk.flowDirOf, termStartMs = __lk.termStartMs, allTermFlows = __lk.allTermFlows, syncMasterFields = __lk.syncMasterFields, autoFitSelect = __lk.autoFitSelect, flowTypeDir = __lk.flowTypeDir, itemDateMs = __lk.itemDateMs, monthEndMs = __lk.monthEndMs, stockOf = __lk.stockOf, monthStartMs = __lk.monthStartMs, flowMsOf = __lk.flowMsOf, openQtyOf = __lk.openQtyOf, monthInQty = __lk.monthInQty, monthOutQty = __lk.monthOutQty, stockInView = __lk.stockInView, pad2 = __lk.pad2, fmtFlowTime = __lk.fmtFlowTime, lastFlowTime = __lk.lastFlowTime, nowLocalValue = __lk.nowLocalValue, findFlowItem = __lk.findFlowItem, deleteFlow = __lk.deleteFlow, safeGet = __lk.safeGet, safeSet = __lk.safeSet, currentTermKey = __lk.currentTermKey, readAllTerms = __lk.readAllTerms, sortByCategory = __lk.sortByCategory, setData = __lk.setData, getTermMonths = __lk.getTermMonths, dateInputVal = __lk.dateInputVal, fmtMoney = __lk.fmtMoney, cellW = __lk.cellW, exportCols = __lk.exportCols, normDate = __lk.normDate, parseNum = __lk.parseNum, num = __lk.num, txt = __lk.txt;
+
+    var STORE_KEY = 'sj_uniform_items_v1';
+
+    var CATEGORIES = ['书包', '鞋子', '袜子', '领带', '正装', '正装衣', '正装裤', '运动装', '运动装衣', '运动装裤', '其他'];
+    var UNITS = ['个', '双', '件', '套', '条'];
+    var STATUSES = ['在库', '已发放', '破损', '报废'];
+    var STATUS_CLS = { '在库': 'al-badge-stock', '已发放': 'al-badge-issued', '破损': 'al-badge-damaged', '报废': 'al-badge-scrapped' };
+
+    // 旧版资产类状态 → 新版校服状态（读取时一次性归一）
+    var LEGACY_STATUS = { '在用': '在库', '库存': '在库', '闲置': '在库', '维修中': '破损', '已报废': '报废' };
+
+    // 当前筛选条件
+    var filter = { keyword: '', category: '' };
+    // 默认定位到当前月；当前月不在本学期范围（寒暑假）时退回「综合」
+    var viewMonth = (function () {
+        var m = new Date().getMonth() + 1;
+        return getTermMonths().indexOf(m) >= 0 ? m : 0;
+    })();
+    // ========== 出入库流水（智能核实库存） ==========
+    var FLOW_TYPES = [{ name: '入库', dir: 1 }, { name: '发放', dir: -1 }, { name: '出库', dir: -1 }, { name: '退回', dir: 1 }, { name: '损坏', dir: -1 }];
+    var flowItemId = null;
+        /** 流水方向：优先取流水自身 dir 字段，旧数据按类型关键字兜底 */
+    /** 本学期起始时间（第一学期 8/26 开学，第二学期 2/26 开学） */
+    /** 跨学期追溯：同一物品在所有学期的流水 */
+    function escFlowHtml(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    /** 跨学期追溯：在出入库弹窗下方列出同一物品其它学期的流水（只读） */
+    function renderFlowHistory(itemId) {
+        var $t = $('[id$="-flow-tbody"]');
+        if (!$t.length) return;
+        var p = ($t.attr('id') || '').replace(/-flow-tbody$/, '');
+        $('#' + p + '-flow-history').remove();
+        var cur = currentTermKey(), groups = {};
+        allTermFlows(itemId).forEach(function (h) {
+            if (!h || h.term === cur) return;
+            (groups[h.term] = groups[h.term] || []).push(h.flow);
+        });
+        var terms = Object.keys(groups).sort().reverse();
+        if (!terms.length) return;
+        var html = '<div id="' + p + '-flow-history" class="mt-3">' +
+            '<div class="fw-bold mb-2">跨学期流水（只读 · 同一物品）</div>' +
+            '<div class="table-responsive"><table class="data-table table-sm">' +
+            '<thead><tr><th>学期</th><th>日期</th><th>类型</th><th>数量</th><th>经办人</th><th>备注</th></tr></thead><tbody>';
+        terms.forEach(function (t) {
+            groups[t].slice().sort(function (a, b) { return new Date(b.time) - new Date(a.time); }).forEach(function (fl) {
+                var dir = flowDirOf(fl);
+                html += '<tr><td>' + escFlowHtml(t) + '</td><td>' + fmtFlowTime(fl.time) + '</td>' +
+                    '<td>' + escFlowHtml(fl.type) + '</td>' +
+                    '<td class="' + (dir > 0 ? 'num-positive' : 'num-negative') + '">' + (dir > 0 ? '+' : '') + (fl.qty || 0) + '</td>' +
+                    '<td>' + escFlowHtml(fl.operator || '—') + '</td><td>' + escFlowHtml(fl.remark || '—') + '</td></tr>';
+            });
+        });
+        html += '</tbody></table></div></div>';
+        var $anchor = $t.closest('.table-responsive');
+        if ($anchor.length) $anchor.after(html); else $t.closest('table').after(html);
+    }
+    /** 主档同步：同一物品的名称/类别/单位/单价/地点/保管人/状态/备注在主档唯一，跨学期保持一致 */
+    /** 筛选下拉宽度自适应：按最长选项文字设置宽度，避免「全部类别」被截断 */
+    /** 登记日期（毫秒）：优先登记日期，其次登记/更新时间；无法解析返回 0（视为最早，始终显示） */
+    /** 指定月份结束（下月1日0点）的时间戳：跨学年结转的数据按真实日期比较，不会误判 */
+    /** 库存（可指定「截至某月」：只累计该月及以前的出入库，用于按月查看的历史结存） */
+    /** 月初时间戳（与 monthEndMs 的同学年口径） */
+    /** 流水时间（时间无效时回退到登记日期，避免被误算进每一个月份） */
+    /** 数量：按月=月初结存（期初），综合=登记数量 */
+    /** 入库：按月=当月入库（登记当月把登记数量记入入库），综合=全部加项 */
+    /** 出库：按月=当月出库，综合=全部减项 */
+    /** 库存：按月=月末结存，综合=当前库存（月初结存 + 当月入库 − 当月出库） */
+    /** 最近操作时间（可指定「截至某月」：忽略该月之后的流水，用于按月查看的历史结存） */
+    function ensureFlowModal() {
+        if ($('#ufFlowModal').length) return;
+        $('body').append(
+            '<div class="modal fade" id="ufFlowModal" tabindex="-1">' +
+            '<div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">' +
+            '<div class="modal-header"><h5 class="modal-title">出入库登记</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+            '<div class="modal-body">' +
+            '<div id="uf-flow-info" class="alert alert-info mb-2"></div>' +
+            '<div class="row g-2 align-items-end">' +
+            '<div class="col-md-2"><label class="form-label mb-1">类型</label><select id="uf-flow-type" class="form-select form-select-sm"></select></div>' +
+            '<div class="col-md-2"><label class="form-label mb-1">数量</label><input id="uf-flow-qty" type="number" min="1" class="form-control form-control-sm"></div>' +
+            '<div class="col-md-3"><label class="form-label mb-1">日期</label><input id="uf-flow-time" type="date" class="form-control form-control-sm"></div>' +
+            '<div class="col-md-2"><label class="form-label mb-1">经办人</label><input id="uf-flow-operator" class="form-control form-control-sm"></div>' +
+            '<div class="col-md-3"><label class="form-label mb-1">备注</label><input id="uf-flow-remark" class="form-control form-control-sm"></div>' +
+            '<div class="col-12 text-end"><button type="button" id="uf-flow-save" class="btn btn-primary btn-sm">登记</button></div>' +
+            '</div>' +
+            '<div class="table-responsive mt-3"><table class="data-table table-sm">' +
+            '<thead><tr><th>日期</th><th>类型</th><th>数量</th><th>经办人</th><th>备注</th><th>操作</th></tr></thead>' +
+            '<tbody id="uf-flow-tbody"></tbody></table></div>' +
+            '</div></div></div></div>'
+        );
+    }
+    function renderFlowBody() {
+        var f = findFlowItem();
+        if (!f.item) return;
+        var stock = stockOf(f.item);
+        $('#uf-flow-info').html('编号：<b>' + SJ.Utils.escape(f.item.code || '—') + '</b>　名称：<b>' + SJ.Utils.escape(f.item.name || '') + '</b>　当前库存：<b class="' + (stock <= 0 ? 'num-negative' : '') + '">' + stock + '</b> ' + SJ.Utils.escape(f.item.unit || '件'));
+        var flows = getFlows(f.item).slice().sort(function (a, b) { return new Date(b.time) - new Date(a.time); });
+        var rows = flows.map(function (fl) {
+            var dir = flowDirOf(fl);
+            return '<tr><td>' + fmtFlowTime(fl.time) + '</td>' +
+                '<td><span class="badge ' + (dir > 0 ? 'badge-success' : 'badge-danger') + '">' + SJ.Utils.escape(fl.type) + '</span></td>' +
+                '<td class="' + (dir > 0 ? 'num-positive' : 'num-negative') + '">' + (dir > 0 ? '+' : '') + (fl.qty || 0) + '</td>' +
+                '<td>' + SJ.Utils.escape(fl.operator || '—') + '</td>' +
+                '<td>' + SJ.Utils.escape(fl.remark || '—') + '</td>' +
+                '<td><button type="button" class="btn btn-link btn-sm p-0 text-danger uf-flow-del" data-fid="' + fl.id + '">删除</button></td></tr>';
+        });
+        $('#uf-flow-tbody').html(rows.length ? rows.join('') : '<tr><td colspan="6" class="text-center text-muted">暂无出入库流水</td></tr>');
+        renderFlowHistory(flowItemId);
+    }
+    function openFlowModal(id) {
+        ensureFlowModal();
+        flowItemId = id;
+                $('#uf-flow-type').html(FLOW_TYPES.map(function (t) {
+            return '<option value="' + t.name + '">' + t.name + (t.dir > 0 ? '（+）' : '（−）') + '</option>';
+        }).join(''));
+        $('#uf-flow-type').val(FLOW_TYPES[0].name);
+        $('#uf-flow-qty').val('');
+        $('#uf-flow-time').val(nowLocalValue());
+        $('#uf-flow-operator').val('');
+        $('#uf-flow-remark').val('');
+        renderFlowBody();
+        new bootstrap.Modal($('#ufFlowModal')[0]).show();
+    }
+    function saveFlow() {
+        var f = findFlowItem();
+        if (!f.item) return;
+        var type = $('#uf-flow-type').val();
+        var qty = parseInt($('#uf-flow-qty').val(), 10);
+        var timeVal = $('#uf-flow-time').val();
+        if (!qty || qty <= 0) { SJ.Utils.alert('请填写大于 0 的数量', 'warning'); return; }
+        if (!timeVal) { SJ.Utils.alert('请选择操作日期', 'warning'); return; }
+        var dir = flowTypeDir(type);
+        var stock = stockOf(f.item);
+        if (dir < 0 && qty > stock) {
+            SJ.Utils.alert('库存不足，已拦截：当前库存 ' + stock + '，无法' + type + ' ' + qty + ' ' + (f.item.unit || '件') + '。', 'warning');
+            return;
+        }
+        if (!f.item.flows) f.item.flows = [];
+        f.item.flows.push({
+            id: 'f' + Date.now() + Math.random().toString(36).slice(2, 5),
+            type: type, dir: flowTypeDir(type), qty: qty, time: timeVal.replace('T', ' ').slice(0, 10),
+            operator: $.trim($('#uf-flow-operator').val()) || '—',
+            remark: $.trim($('#uf-flow-remark').val()), createdAt: Date.now()
+        });
+        setData(f.list);
+        // 流水所在月份与当前查看月份不同时，自动切到该月（或综合），避免「减了却看不出变化」
+        var fm = parseInt(String(timeVal).slice(5, 7), 10);
+        var switched = false;
+        if (viewMonth && fm && fm !== viewMonth) {
+            viewMonth = getTermMonths().indexOf(fm) >= 0 ? fm : 0;
+            switched = true;
+        }
+        if (switched) { $('[id$="-month-tabs"]').replaceWith(renderMonthTabs()); }
+        refreshView();
+        $('#uf-flow-qty').val('');
+        renderFlowBody();
+    }
+    $(document).on('click', '.uf-btn-flow', function () { openFlowModal($(this).attr('data-id')); });
+    $(document).on('click', '#uf-flow-save', saveFlow);
+    $(document).on('click', '.uf-flow-del', function () { deleteFlow($(this).attr('data-fid')); });
+
+    var editingId = null;
+    var importPlan = null;
+
+    // ========== 数据层 ==========
+    /** 学期隔离：台账数据按当前学期存放；旧版全局数组首次访问自动迁移到当前学期 */
+        // 按「类别」自动归类排序：先按类别预设顺序，再按编号/名称
+function getData() {
+        var list = readAllTerms()[currentTermKey()] || [];
+        // 旧版资产类状态一次性归一为校服状态
+        var changed = false;
+        list.forEach(function (it) {
+            if (it.status && LEGACY_STATUS[it.status]) { it.status = LEGACY_STATUS[it.status]; changed = true; }
+        });
+        if (changed) setData(list);
+        return sortByCategory(list);
+    }
+
+    /** 生成下一个物品编号：XF-0001（校服 XF 字头，取现有编号最大序号 +1） */
+    function nextCode(list) {
+        var max = 0;
+        (list || getData()).forEach(function (it) {
+            var m = String(it.code || '').match(/(\d+)\s*$/);
+            if (m) max = Math.max(max, parseInt(m[1], 10));
+        });
+        var n = max + 1;
+        return 'XF-' + ('000' + n).slice(-4);
+    }
+
+    // ========== 渲染 ==========
+    function render() {
+        var $content = Layout.render('uniform', {
+            title: '校服台账',
+            breadcrumb: '系统首页 / 校服台账'
+        });
+        $content.addClass('is-fill');   // 台账页：整页不滚，表格卡片内部滚动
+
+        var html = '' +
+            '<div class="page-header">' +
+            '  <div class="page-head-text">' +
+            '    <h1 class="page-title">校服台账管理</h1>' +
+            '    <div class="al-stat-row" id="al-stats"></div>' +
+            '  </div>' +
+            '</div>' +
+            '' +
+            '<div class="panel is-fill">' +
+            '  <div class="panel-toolbar">' +
+            '    <div class="search-box">' +
+            '      <input type="text" class="form-control form-control-sm" id="uf-search" placeholder="搜索编号 / 名称 / 规格 / 地点 / 保管人">' +
+            '      <select class="form-select form-select-sm" id="uf-filter-category"></select>' +
+            '    </div>' +
+            '    <div class="btn-group-action">' +
+            '      <button class="btn btn-primary btn-sm" id="uf-btn-add">新增物品</button>' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="uf-btn-import" title="选择按本页模板填好的Excel：编号或名称相同的更新，没有的自动新增">导入Excel</button>' +
+            '      <select class="form-select form-select-sm" id="uf-export-mode" title="综合=本学期全部数据一个工作表；分工作表=综合 + 本学期每月各一个工作表"><option value="all">综合</option><option value="bymonth">分工作表</option></select>' +
+            '      <button class="btn btn-outline-success btn-sm" id="uf-btn-export">导出Excel</button>' +
+            '    <div class="ds-more">' +
+            '      <button type="button" class="btn btn-sm btn-outline-secondary ds-more-btn" aria-haspopup="true" aria-expanded="false"><i class="bi bi-three-dots" aria-hidden="true"></i><span>更多</span><span class="al-bd-cnt" id="uf-bd-cnt"></span></button>' +
+            '      <div class="ds-menu">' +
+            '      <button class="btn btn-outline-secondary btn-sm" id="uf-btn-template" title="下载导入模板，Excel里填好后再点「导入Excel」">下载导入模板</button>' +
+            '<div class="ds-menu-sep"></div>' +
+            '        <div class="ds-menu-label">批量操作</div>' +
+            '        <button type="button" class="btn btn-sm btn-outline-danger" id="uf-btn-batch-del" title="先勾选表格左侧的复选框，再点这里删除这些记录">删除选中</button>' +
+            '        <div class="ds-menu-sep is-tail"></div>' +
+            '        <button type="button" class="btn btn-sm btn-outline-danger is-tail" id="uf-btn-clear" title="清空本学期全部台账记录，清空后不可恢复">清除本学期全部记录</button>' +
+            '      </div>' +
+            '    </div>' +
+            '    </div>' +
+            '  </div>' +
+            '' +
+            '  <div class="table-card">' +
+            '    <table class="data-table ledger-table">' + renderTableHeader() +
+            '    <tbody id="uf-tbody"></tbody></table>' +
+            '  </div>' +
+            '    <div class="al-addrow-bar">' +
+            '      <button class="btn btn-outline-primary btn-sm" id="uf-btn-addrow" type="button">增加行</button>' +
+      '<span class="al-sum-inline"></span>' +
+            '      <span class="tip">表格内可直接输入，回车即保存</span>' +
+            '    </div>' +
+            '</div>';
+
+        $content.html(html);
+
+        // 行内直接编辑：失焦/回车即保存
+        $content.off('.ufcell');
+        $content.on('change.ufcell', '#uf-tbody .al-cell', function () { saveCell(this); });
+        $content.on('keydown.ufcell', '#uf-tbody input.al-cell', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); this.blur(); }
+        });
+        $content.on('click.ufcell', '#uf-btn-addrow', function () { addBlankRow(); });
+
+        $content.off('click', '.al-month-tab');
+        $content.on('click', '.al-month-tab', function () {
+            var m = parseInt($(this).attr('data-m'), 10) || 0;
+            if (m === viewMonth) return;
+            viewMonth = m;
+            $('[id$="-month-tabs"]').replaceWith(renderMonthTabs());
+            refreshView();
+        });
+
+        // 筛选下拉
+        $('#uf-filter-category').html('<option value="">全部类别</option>' +
+            CATEGORIES.map(function (c) { return '<option value="' + c + '"' + (filter.category === c ? ' selected' : '') + '>' + c + '</option>'; }).join(''));
+        autoFitSelect('#uf-filter-category');
+        $('#uf-search').val(filter.keyword);
+        fitSearchWidth();
+
+        refreshView();
+    }
+
+    /** 搜索框宽度按占位文字内容自适应（.search-box 全局样式带 flex:1，需先解除才能自定义宽度） */
+    function fitSearchWidth() {
+        var el = $('#uf-search').get(0);
+        if (!el) return;
+        el.style.flex = '0 0 auto';
+        var fs = window.getComputedStyle(el);
+        var ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = fs.fontSize + ' ' + fs.fontFamily;
+        var w = ctx.measureText(el.placeholder || '').width;
+        var pad = parseFloat(fs.paddingLeft) + parseFloat(fs.paddingRight);
+        el.style.width = Math.max(280, Math.ceil(w + pad + 36)) + 'px';
+    }
+
+    /** 按当前筛选条件过滤 */
+    /** 当前学期月份（参考超市台账） */
+
+    /** 日期 -> <input type="date"> 值（YYYY-MM-DD），无法解析时返回空串 */
+
+    /** 月份切换标签：综合 + 当前学期各月份（参考超市台账） */
+    function renderMonthTabs() {
+        // 学期切换后若原所选月份不属于当前学期，回到「综合」，避免日期落到错误年份
+        if (viewMonth && getTermMonths().indexOf(viewMonth) < 0) viewMonth = 0;
+        var months = getTermMonths();
+        var html = '<div class="al-month-tabs" id="uf-month-tabs">' +
+            '<span class="al-month-label" title="按月查看=截至该月的结存：该月及以前登记、未出库或损坏的资产继续显示">按月查看：</span>' +
+            '<button type="button" class="btn btn-sm ' + (viewMonth === 0 ? 'btn-primary' : 'btn-outline-primary') + ' al-month-tab" data-m="0">综合</button>';
+        months.forEach(function (m) {
+            html += '<button type="button" class="btn btn-sm ' + (viewMonth === m ? 'btn-primary' : 'btn-outline-primary') + ' al-month-tab" data-m="' + m + '">' + m + '月</button>';
+        });
+        return html + '</div>';
+    }
+
+    function getFilteredList(list) {
+        var kw = $.trim(filter.keyword).toLowerCase();
+        return list.filter(function (it) {
+            // 按月查看 = 截至该月的结存：该月及以前登记、且未出库/损坏的资产继续显示（不随月份消失）
+            if (viewMonth && itemDateMs(it) >= monthEndMs(viewMonth)) return false;   // 该月之后才登记的资产不提前显示
+            if (filter.category && it.category !== filter.category) return false;
+            if (kw) {
+                var hay = [it.code, it.name, it.spec, it.location, it.custodian, it.remark]
+                    .map(function (x) { return String(x || '').toLowerCase(); }).join(' ');
+                if (hay.indexOf(kw) < 0) return false;
+            }
+            return true;
+        });
+    }
+
+    function renderTableHeader() {
+        return '<thead><tr>' +
+            '<th class="col-chk"><input type="checkbox" id="uf-check-all" title="全选/取消全选当前列表"></th>' +
+            '<th>序号</th>' +
+            '<th>物品编号</th>' +
+            '<th>物品名称</th>' +
+            '<th>类别</th>' +
+            '<th>规格尺码</th>' +
+            '<th>单位</th>' +
+            '<th>期初</th>' +
+            '<th>入库</th>' +
+            '<th>出库</th>' +
+            '<th>结存</th>' +
+            '<th>单价(元)</th>' +
+            '<th>总价(元)</th>' +
+            '<th>存放地点</th>' +
+            '<th>保管人</th>' +
+            '<th>状态</th>' +
+            '<th>最近操作</th>' +
+            '<th>备注</th>' +
+            '<th>操作</th>' +
+            '</tr></thead>';
+    }
+
+
+    /** 顶部统计（行内编辑只刷新统计，不重建表格，避免输入框失焦） */
+    function updateStats(all) {
+        var totalQty = 0, totalValue = 0, scrappedCnt = 0;
+        (all || []).forEach(function (it) {
+            totalQty += (it.qty || 0);
+            totalValue += (it.qty || 0) * (it.unitPrice || 0);
+            if (it.status === '报废') scrappedCnt++;
+        });
+
+        $('#al-stats').html(
+            '<div class="al-stat"><span class="lbl"> 物品种类</span><span class="val">' + (all || []).length + '</span></div>' +
+            '<div class="al-stat"><span class="lbl"> 物品总数量</span><span class="val v-blue">' + totalQty + '</span></div>' +
+            '<div class="al-stat"><span class="lbl"> 物品总价值（元）</span><span class="val v-green">' + fmtMoney(totalValue) + '</span></div>' +
+            '<div class="al-stat"><span class="lbl"> 报废（项）</span><span class="val v-red">' + scrappedCnt + '</span></div>'
+        );
+    }
+
+    // ========== 行内直接编辑 ==========
+    // 按内容估算列宽：中文 13px、其它 7px，让列随最长内容自适应
+    var CELL_MIN = { name: 132, category: 88, spec: 88, unit: 64, unitPrice: 80, location: 100, custodian: 80, remark: 120 };
+    var CELL_MAX = { name: 340, category: 160, spec: 200, unit: 110, unitPrice: 150, location: 260, custodian: 150, remark: 340 };
+    function cellInput(it, f, attrs) {
+        var v = (it[f] === undefined || it[f] === null) ? '' : it[f];
+        return '<input class="al-cell" data-id="' + it.id + '" data-f="' + f + '" value="' +
+            SJ.Utils.escape(String(v)) + '" ' + (attrs || '') + '>';
+    }
+    function cellSelect(it, f, opts) {
+        var cur = it[f] || '';
+        var longest = cur;
+        opts.forEach(function (o) { if (cellW(f, o) > cellW(f, longest)) longest = o; });
+        var html = '<select class="al-cell" data-id="' + it.id + '" data-f="' + f + '">';
+        opts.forEach(function (o) {
+            html += '<option value="' + SJ.Utils.escape(o) + '"' + (o === cur ? ' selected' : '') + '>' + SJ.Utils.escape(o) + '</option>';
+        });
+        if (cur && opts.indexOf(cur) < 0) {
+            html += '<option value="' + SJ.Utils.escape(cur) + '" selected>' + SJ.Utils.escape(cur) + '</option>';
+        }
+        return html + '</select>';
+    }
+    /** 单元格变化即写入数据（编号不参与编辑） */
+    function saveCell(el) {
+        var $el = $(el);
+        var id = $el.attr('data-id');
+        var f = $el.attr('data-f');
+        if (!id || !f) return;
+        var list = getData();
+        var it = null, isNew = false;
+        for (var i = 0; i < list.length; i++) { if (list[i].id === id) { it = list[i]; break; } }
+        if (!it) {
+            // 占位空行：首次输入时才创建真实记录并分配编号
+            it = placeholderRec();
+            it.id = id;
+            it.code = nextCode(list);
+            list.push(it);
+            isNew = true;
+            $el.closest('tr').find('.col-code').text(it.code || '—');
+        }
+        var v = $el.val();
+        if (f === 'unitPrice') {
+            v = Math.round(Math.max(0, parseFloat(v) || 0) * 100) / 100;
+        } else {
+            v = $.trim(v);
+            if (f === 'category' && !v) v = '其他';
+            if (f === 'unit' && !v) v = '件';
+        }
+        var old = (it[f] === undefined || it[f] === null) ? '' : it[f];
+        if (!isNew && String(old) === String(v)) return;
+        it[f] = v;
+        it.updatedAt = Date.now();
+        if (!it.createdAt) it.createdAt = it.updatedAt;
+        setData(list);
+        refreshCodes();
+        syncMasterFields(id, it);
+        $el.css('width', cellW(f, v) + 'px');
+        var total = (it.qty || 0) * (it.unitPrice || 0);
+        $el.closest('tr').find('.al-total').text(total ? fmtMoney(total) : '—');
+        updateStats(getData());
+    }
+    /** 表格下方「增加行」：生成空记录并自动分配编号 */
+    function addBlankRow() {
+        var list = getData();
+        var it = {
+            id: (SJ.Utils.genId ? SJ.Utils.genId('U') : ('uf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7))),
+            code: nextCode(list),
+            name: '', category: '正装', spec: '', unit: '件', qty: 0, unitPrice: 0,
+            location: '', custodian: '', status: '在库', remark: '', flows: [],
+            purchaseDate: nowLocalValue(),
+            createdAt: Date.now(), updatedAt: Date.now()
+        };
+        list.push(it);
+        setData(list);
+        // 清空筛选并回到综合视图，保证新行可见
+        filter.keyword = '';
+        filter.category = '';
+        $('#uf-search').val('');
+        $('#uf-filter-category').val('');
+        if (viewMonth) {
+            viewMonth = 0;
+            $('[id$="-month-tabs"]').replaceWith(renderMonthTabs());
+        }
+        refreshView();
+        var $row = $('#uf-tbody tr[data-id="' + it.id + '"]');
+        if ($row.length) {
+            $row.find('.al-cell[data-f="name"]').focus();
+            if ($row.get(0).scrollIntoView) $row.get(0).scrollIntoView({ block: 'nearest' });
+        }
+    }
+
+    /** 单行渲染（真实数据行与末尾占位空行共用） */
+    function rowHtml(it, idx) {
+        var itVal = (it.qty || 0) * (it.unitPrice || 0);
+        var badgeCls = STATUS_CLS[it.status] || 'al-badge-stock';
+        var rowCls = it.status === '报废' ? ' class="row-scrapped"' : '';
+        return '<tr' + rowCls + ' data-id="' + it.id + '">' +
+            '<td class="col-chk"><input type="checkbox" class="uf-row-check" data-id="' + it.id + '" title="选择该物品"></td>' +
+            '<td>' + (idx + 1) + '</td>' +
+            '<td class="col-code">' + SJ.Utils.escape(it.code || '—') + '</td>' +
+            '<td class="col-name">' + cellInput(it, 'name', 'placeholder="物品名称"') + '</td>' +
+            '<td>' + cellSelect(it, 'category', CATEGORIES) + '</td>' +
+            '<td>' + cellInput(it, 'spec', 'placeholder="规格尺码"') + '</td>' +
+            '<td>' + cellSelect(it, 'unit', UNITS) + '</td>' +
+            '<td class="col-num">' + openQtyOf(it, viewMonth) + '</td>' +
+            '<td class="col-num">' + monthInQty(it, viewMonth) + '</td>' +
+            '<td class="col-num">' + monthOutQty(it, viewMonth) + '</td>' +
+            '<td class="col-num num-negative">' + stockInView(it, viewMonth) + '</td>' +
+            '<td class="col-money">' + cellInput(it, 'unitPrice', 'type="number" step="0.01" min="0" placeholder="0.00"') + '</td>' +
+            '<td class="col-money al-total">' + (itVal ? fmtMoney(itVal) : '—') + '</td>' +
+            '<td class="col-left">' + cellInput(it, 'location', 'placeholder="存放地点"') + '</td>' +
+            '<td class="col-cust">' + cellInput(it, 'custodian', 'placeholder="保管人"') + '</td>' +
+            '<td><span class="al-badge ' + badgeCls + '">' + SJ.Utils.escape(it.status || '在库') + '</span></td>' +
+            '<td class="col-nowrap">' + (lastFlowTime(it, viewMonth) ? fmtFlowTime(lastFlowTime(it, viewMonth)) : '—') + '</td>' +
+            '<td class="col-remark">' + cellInput(it, 'remark', 'placeholder="备注"') + '</td>' +
+            '<td class="al-act-btns">' + (it._ph ? '' :
+                '<button class="btn btn-outline-success btn-sm uf-btn-flow" data-id="' + it.id + '">出入库</button> ' +
+                '<button class="btn btn-outline-primary btn-sm uf-btn-edit" data-id="' + it.id + '">编辑</button> ' +
+                '<button class="btn btn-outline-danger btn-sm uf-btn-del" data-id="' + it.id + '">删除</button>' +
+            '') + '</td>' +
+        '</tr>';
+    }
+    /** 默认占位空行：仅展示，首次输入时才创建记录 */
+    function placeholderRec() {
+        return {
+            _ph: 1,
+            id: (SJ.Utils.genId ? SJ.Utils.genId('U') : ('uf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7))),
+            code: '', name: '', category: '正装', spec: '', unit: '件', qty: 0, unitPrice: 0,
+            location: '', custodian: '', status: '在库', remark: '', flows: [],
+            purchaseDate: nowLocalValue()
+        };
+    }
+    /** 给占位空行补编号：按现有最大编号顺延（仅展示，落库时正式分配） */
+    function refreshCodes() {
+        var list = getData(), map = {}, max = 0;
+        list.forEach(function (it) {
+            map[it.id] = 1;
+            var m = String(it.code || '').match(/(\d+)\s*$/);
+            if (m) max = Math.max(max, parseInt(m[1], 10));
+        });
+        var prefix = nextCode([]).replace(/\d+\s*$/, '');   // 与 nextCode 的编号前缀保持一致
+        $('#uf-tbody tr[data-id]').each(function () {
+            var $tr = $(this);
+            if (map[$tr.attr('data-id')]) return;
+            max += 1;
+            $tr.find('.col-code').text(prefix + ('000' + max).slice(-4));
+        });
+    }
+    function refreshView() {
+        var all = getData();
+        var list = getFilteredList(all);
+
+        // —— 统计卡片：始终基于全部物品 ——
+        updateStats(all);
+
+        // —— 表格 ——
+        // 无搜索关键词、无类别筛选时补足空白行（仅界面展示，不写入 localStorage；综合/按月视图都补）
+        var canPad = !filter.keyword && !filter.category;
+        var MIN_ROWS = 17;
+        var html = '';
+        if (!list.length && !canPad) {
+            html = '<tr class="al-empty-row"><td colspan="19">' +
+                (all.length ? '没有符合筛选条件的物品' : '还没有校服物品记录：点下方「增加行」直接填写，或「导入Excel」批量导入') +
+                '</td></tr>';
+        } else {
+            var sumValue = 0;
+            html = list.map(function (it, idx) {
+                sumValue += (it.qty || 0) * (it.unitPrice || 0);
+                return rowHtml(it, idx);
+            }).join('');
+            if (canPad) {
+                for (var k = list.length; k < MIN_ROWS; k++) { html += rowHtml(placeholderRec(), k); }
+            }
+            var sumTxt = '合计 ' + list.length + ' 种' + ' · 入库 ' + list.reduce(function (a, x) { return a + monthInQty(x, viewMonth); }, 0) + ' · 出库 ' + list.reduce(function (a, x) { return a + monthOutQty(x, viewMonth); }, 0) + ' · 结存 ' + list.reduce(function (a, x) { return a + openQtyOf(x, viewMonth); }, 0) + ' · 金额 ' + fmtMoney(sumValue) + ' 元';
+            var $sumInline = $(".al-sum-inline");
+            if ($sumInline.length) $sumInline.text(sumTxt);
+        }
+        $('#uf-tbody').html(html);
+        refreshCodes();
+        syncCheckAll();
+        SJ.Utils.emptyActionGuard(!all.length, ['#uf-btn-export'], ['#uf-btn-clear']);
+    }
+
+    // ========== 列表勾选 & 批量删除（参考宿舍管理页面） ==========
+    function syncCheckAll() {
+        var $rows = $('.uf-row-check');
+        var n = $rows.length, c = $rows.filter(':checked').length;
+        $('#uf-check-all').prop('checked', n > 0 && c === n).prop('indeterminate', c > 0 && c < n);
+        $('#uf-bd-cnt').text(c > 0 ? String(c) : '');
+    }
+
+    // ========== 新增 / 编辑 ==========
+    function fillSelect($sel, options, val) {
+        var html = options.map(function (o) {
+            return '<option value="' + o + '"' + (o === val ? ' selected' : '') + '>' + o + '</option>';
+        }).join('');
+        // 自定义值（导入的非标准类别）也保留
+        if (val && options.indexOf(val) < 0) {
+            html += '<option value="' + SJ.Utils.escape(val) + '" selected>' + SJ.Utils.escape(val) + '</option>';
+        }
+        $sel.html(html);
+    }
+
+    function openModal(item) {
+        editingId = item ? item.id : null;
+        $('#uf-modal-title').text(item ? '编辑校服物品' : '新增校服物品');
+
+        $('#uf-f-code').val(item ? (item.code || '') : nextCode(getData()));
+        $('#uf-f-name').val(item ? (item.name || '') : '');
+        fillSelect($('#uf-f-category'), CATEGORIES, item ? (item.category || '其他') : '正装');
+        fillSelect($('#uf-f-unit'), UNITS, item ? (item.unit || '件') : '件');
+        fillSelect($('#uf-f-status'), STATUSES, item ? (item.status || '在库') : '在库');
+        $('#uf-f-spec').val(item ? (item.spec || '') : '');
+        $('#uf-f-qty').val(item && item.qty ? item.qty : '');
+        $('#uf-f-price').val(item && item.unitPrice ? item.unitPrice : '');
+        $('#uf-f-location').val(item ? (item.location || '') : '');
+        $('#uf-f-custodian').val(item ? (item.custodian || '') : '');
+        $('#uf-f-remark').val(item ? (item.remark || '') : '');
+        $('#uf-f-date').val(dateInputVal(item ? (item.purchaseDate || item.createdAt) : null) || nowLocalValue());
+
+        new bootstrap.Modal($('#ufItemModal')[0]).show();
+        setTimeout(function () { $('#uf-f-name').focus(); }, 300);
+    }
+
+    function saveItem() {
+        var name = $.trim($('#uf-f-name').val());
+        if (!name) { SJ.Utils.alert('请填写物品名称', 'warning'); $('#uf-f-name').focus(); return; }
+        var code = $.trim($('#uf-f-code').val());
+        var qty = Math.max(0, parseInt($('#uf-f-qty').val(), 10) || 0);
+        var price = Math.max(0, parseFloat($('#uf-f-price').val()) || 0);
+        price = Math.round(price * 100) / 100;
+
+        var list = getData();
+        // 编号唯一性校验（留空自动编号 XF-xxxx）
+        if (!code) code = nextCode(list);
+        var dup = list.some(function (it) { return it.id !== editingId && String(it.code || '') === code; });
+        if (dup) { SJ.Utils.alert('物品编号「' + code + '」已被其他物品使用，请更换或留空自动编号', 'warning'); $('#uf-f-code').focus(); return; }
+
+        var data = {
+            code: code,
+            name: name,
+            category: $('#uf-f-category').val() || '其他',
+            spec: $.trim($('#uf-f-spec').val()),
+            unit: $('#uf-f-unit').val() || '件',
+            qty: qty,
+            unitPrice: price,
+            location: $.trim($('#uf-f-location').val()),
+            custodian: $('#uf-f-custodian').val().trim(),
+            status: $('#uf-f-status').val() || '在库',
+            remark: $.trim($('#uf-f-remark').val()),
+            purchaseDate: $('#uf-f-date').val() || '',
+            updatedAt: Date.now()
+        };
+
+        if (editingId) {
+            var idx = list.findIndex(function (x) { return x.id === editingId; });
+            if (idx >= 0) list[idx] = $.extend({}, list[idx], data);
+        } else {
+            data.id = SJ.Utils.genId ? SJ.Utils.genId('U') : ('uf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+            data.createdAt = Date.now();
+            list.push(data);
+        }
+        setData(list);
+        syncMasterFields(editingId || data.id, data);
+        bootstrap.Modal.getInstance($('#ufItemModal')[0]).hide();
+        refreshView();
+    }
+
+    function deleteItem(id) {
+        var list = getData();
+        var it = list.find(function (x) { return x.id === id; });
+        if (!it) return;
+        SJ.Utils.confirm('确定删除物品「' + it.name + '」吗？', function () {
+            setData(list.filter(function (x) { return x.id !== id; }));
+            refreshView();
+        });
+    }
+
+    // ========== 导出 / 模板 ==========
+    var EXPORT_HEADERS = ['序号', '物品编号', '物品名称', '类别', '规格尺码', '单位',
+        '期初', '入库', '出库', '结存', '单价(元)', '总价(元)', '存放地点', '保管人', '状态', '备注', '登记日期'];
+
+    /** 列宽：以「校服台账导入模板」为准。原模板 Excel 宽度 8.83/16.56/21.89/8.83/13.83/12×5/13.83×2/17/13.44/13.11/16.83/13.83，
+     *  SheetJS 的 wch 与实际宽度差 5/6 字符内边距，这里换算成等价的 wch，写出后 Excel 里看到的宽度与原模板一致 */
+    var EXPORT_COL_W = [8, 15.67, 21, 8, 13, 11.17, 11.17, 11.17, 11.17, 11.17,
+        13, 13, 16.17, 12.67, 12.33, 16, 13];
+
+    function itemRow(it, idx, m) {
+        var qty = it.qty || 0;
+        var price = it.unitPrice || 0;
+        return [idx + 1, it.code || '', it.name || '', it.category || '', it.spec || '',
+            it.unit || '', openQtyOf(it, m), monthInQty(it, m), monthOutQty(it, m), stockInView(it, m), price || '', price ? Math.round(qty * price * 100) / 100 : '',
+            it.location || '', it.custodian || '', it.status || '在库', it.remark || '', it.purchaseDate || '', ];
+    }
+
+        function exportExcel() {
+        if (!window.XLSX) { SJ.Utils.alert('导出库未加载，请刷新'); return; }
+        var X = window.XLSX;
+        var term = SJ.Utils.getCurrentTerm() || '';
+        var schoolName = (SJ.SCHOOL && SJ.SCHOOL.nameCN) || '';
+        var list = getData();
+        if (!list.length) { SJ.Utils.alert('暂无数据，无需导出', 'warning'); return; }
+        var COLS = EXPORT_HEADERS.length;
+        var mode = $('#uf-export-mode').val() || 'all';
+        var wb = X.utils.book_new();
+        var monthCount = 0;
+
+        // 生成一个工作表：sheetLabel 为空=综合表；m 为该月结存时点（null=当前全部）
+        function buildSheet(sub, sheetLabel, m) {
+            var rows = sub.map(function (it, i) { return itemRow(it, i, m); });
+            var sumQty = 0, sumValue = 0;
+            sub.forEach(function (it) {
+                sumQty += (it.qty || 0);
+                sumValue += (it.qty || 0) * (it.unitPrice || 0);
+            });
+            var sumRowArr = new Array(COLS).fill('');
+            sumRowArr[2] = '合计'; sumRowArr[6] = sub.reduce(function (a, x) { return a + openQtyOf(x, m); }, 0); sumRowArr[7] = sub.reduce(function (a, x) { return a + monthInQty(x, m); }, 0); sumRowArr[8] = sub.reduce(function (a, x) { return a + monthOutQty(x, m); }, 0); sumRowArr[11] = Math.round(sumValue * 100) / 100;
+            rows.push(sumRowArr);
+
+            var title = ExcelExport.buildExportTitle(term, '校服台账' + (sheetLabel ? '（' + sheetLabel + '）' : ''));
+            var aoa = [[title], EXPORT_HEADERS.slice()].concat(rows);
+            var sumRowIdx = aoa.length - 1;
+            var foot = ExcelExport.appendFooterRows(aoa, COLS, schoolName);
+            var ws = X.utils.aoa_to_sheet(aoa);
+            ws['!merges'] = [
+                { s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } },
+                { s: { r: sumRowIdx, c: 0 }, e: { r: sumRowIdx, c: 5 } }
+            ].concat(foot.merges);
+            ws['!cols'] = exportCols();
+            ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { sumRow: sumRowIdx, sumLabelEnd: 5 });
+            var sheetName = (sheetLabel || '校服台账').replace(/[:\\\/\?\*\[\]]/g, '_').substring(0, 31) || '校服台账';
+            X.utils.book_append_sheet(wb, ws, sheetName);
+            if (m) monthCount++;
+        }
+
+        buildSheet(list, '', null);
+        if (mode === 'bymonth') {
+            getTermMonths().forEach(function (m) {
+                var lim = monthEndMs(m);
+                var sub = list.filter(function (it) { return !lim || itemDateMs(it) <= lim; });
+                if (sub.length) buildSheet(sub, m + '月', m);
+            });
+        }
+        X.writeFile(wb, ExcelExport.makeFileName(term, '校服台账（' + (mode === 'bymonth' ? '综合+分工作表' : '综合') + '）', '导出'));
+        SJ.Utils.alert('导出成功', 'success');
+    }
+
+    function downloadTemplate() {
+        if (!window.XLSX) { SJ.Utils.alert('导出库未加载，请刷新'); return; }
+        var X = window.XLSX;
+        var term = SJ.Utils.getCurrentTerm() || '';
+        var COLS = EXPORT_HEADERS.length;
+
+        var aoa = [[ExcelExport.buildExportTitle(term, '校服台账')], EXPORT_HEADERS.slice()];
+        for (var ri = 0; ri < 30; ri++) { aoa.push(new Array(COLS).fill('')); }
+        var ws = X.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLS - 1 } }];
+        ws['!cols'] = exportCols();
+        ExcelExport.applyStandardSheetStyle(ws, COLS, aoa.length, { hasFooter: false });
+
+        var wb = X.utils.book_new();
+        X.utils.book_append_sheet(wb, ws, '校服台账导入模板');
+        X.writeFile(wb, ExcelExport.makeFileName(term, '校服台账', '导入模板'));
+        SJ.Utils.alert('模板已下载', 'info');
+    }
+
+    // ========== 导入 ==========
+    /** 数字单元格容错：null=留空跳过；{error}=无法识别；数字=有效 */
+    /** 日期归一：支持 2026-09-05 / 2026/9/5 / 2026.9.5 / 2026年9月5日 / 20260905 / 2026-09 / 9/5/2026 / 带时间 / 全角 / Excel 序列号；无法识别返回 {error:true} */
+
+
+    $('#ufImportFile').on('change', function (e) {
+        var file = e.target.files[0];
+        if (!file) return;
+        var headerMap = {
+            '登记日期': 'purchaseDate', '登记时间': 'purchaseDate', '购置日期': 'purchaseDate', '日期': 'purchaseDate',
+            '当前库存': 'stockNow', '库存': 'stockNow', '结存': 'stockNow',
+            '物品编号': 'code', '编号': 'code',
+            '物品名称': 'name', '名称': 'name', '品名': 'name',
+            '类别': 'category', '分类': 'category',
+            '规格尺码': 'spec', '规格': 'spec', '尺码': 'spec', '型号': 'spec',
+            '单位': 'unit',
+            '期初': 'qty', '数量': 'qty',
+            '单价': 'unitPrice', '单价(元)': 'unitPrice', '价格': 'unitPrice',
+            '存放位置': 'location', '位置': 'location', '存放地点': 'location',
+            '保管人': 'custodian', '责任人': 'custodian', '使用人': 'custodian',
+            '使用状况': 'status', '状况': 'status', '状态': 'status',
+            '备注': 'remark'
+        };
+        // 表头容错：空格/全半角括号/冒号差异
+        Object.keys(headerMap).forEach(function (k) {
+            var norm = k.replace(/\s|　|（|）|\(|\)|：|:/g, '');
+            if (!headerMap[norm]) headerMap[norm] = headerMap[k];
+        });
+
+        ExcelExport.importExcel(file, function (err, rows) {
+            if (err) { SJ.Utils.alert('导入失败：' + err, 'error'); return; }
+            if (!rows || rows.length === 0) {
+                SJ.Utils.alert('未解析到有效数据，请使用系统模板', 'warning');
+                return;
+            }
+            buildImportPlan(rows);
+        }, headerMap);
+    });
+
+    function buildImportPlan(rows) {
+        var cur = getData();
+        var newList = cur.map(function (it) { return $.extend(true, {}, it); });
+        // 匹配键：编号/名称 + 规格尺码——同编号不同尺码视为不同物品（分尺码库存）
+        function keyOf(codeOrName, spec) { return codeOrName + '|' + (spec || ''); }
+
+        // 系统内同名同尺码重复：先合并成一条，再参与导入匹配
+        // （否则按名称只命中第一条，第二条永远不更新也不消失，库存会被算两份）
+        var _dup = SJ.Utils.mergeDuplicates(newList, function (it) {
+            return String(it.name || '') + '|' + (it.spec || '');
+        }, { sumFields: ['qty'], labelMap: { qty: '数量' } });
+        newList = _dup.list;
+
+        var byCode = {}, byName = {};
+        newList.forEach(function (it) {
+            if (it.code) byCode[keyOf(it.code, it.spec)] = it;
+            if (it.name) byName[keyOf(it.name, it.spec)] = it;
+        });
+
+        var plan = { rowCnt: rows.length, addCnt: 0, updateCnt: 0, cellCnt: 0, noNameCnt: 0, badCells: [], detail: [], newList: newList };
+        plan.mergeCnt = _dup.log.length;   // 本次合并了几组同名重复
+
+        // 合并结果先进预览明细（类型「合并」），让人看见合并了什么
+        _dup.log.forEach(function (g) {
+            plan.detail.push({
+                type: '合并',
+                code: g.kept,
+                name: g.name,
+                desc: '同名重复 ' + g.codes + ' → 合并为 ' + g.kept + '：' + g.steps.join('；')
+            });
+        });
+
+        rows.forEach(function (row) {
+            var name = $.trim(String(row.name || ''));
+            var code = $.trim(String(row.code || ''));
+            if (name === '合计' || name === '小计') return;
+
+            // 解析数值列
+            var f = { has: false, bad: [] };
+            num('qty', '数量');
+            num('unitPrice', '单价', true);
+
+            // 文本列
+            f.code = code || undefined;
+            f.name = name || undefined;
+            f.spec = txt('spec');
+            f.unit = txt('unit');
+            f.location = txt('location');
+            f.custodian = txt('custodian'); f.remark = txt('remark');
+            var catRaw = txt('category');
+            if (catRaw !== undefined) f.category = catRaw;
+            // 状态：限定标准值，其他值警告并默认在库
+            var stRaw = txt('status');
+            if (stRaw !== undefined) {
+                var stNorm = (stRaw === '库存') ? '在库' : stRaw;
+                if (STATUSES.indexOf(stNorm) >= 0) f.status = stNorm;
+                else f.bad.push((name || code || '未命名行') + ' 状态："' + stRaw + '" 无法识别（默认按「在库」）');
+            }
+            [['spec'], ['unit'], ['location'], ['custodian'], ['status'], ['remark'], ['category'], ['code'], ['name']].forEach(function (kv) {
+                if (f[kv[0]] !== undefined) f.has = true;
+            });
+            if (f.bad.length) plan.badCells = plan.badCells.concat(f.bad);
+
+            if (!name) { if (f.has) plan.noNameCnt++; return; }
+
+            // 匹配：编号+规格尺码为唯一键——填了编号按「编号+尺码」匹配（匹配不到即新增）；无编号按「名称+尺码」匹配
+            // 同编号不同尺码 = 不同物品（分尺码库存），不会被互相覆盖
+            var target = code ? (byCode[keyOf(code, f.spec)] || null) : (byName[keyOf(name, f.spec)] || null);
+            var LABELS = {
+                code: '物品编号', name: '物品名称', category: '类别', spec: '规格尺码',
+                unit: '单位', qty: '数量', unitPrice: '单价',
+                location: '存放地点', custodian: '保管人', status: '状态', remark: '备注'
+            };
+
+            if (target) {
+                var changes = [];
+                Object.keys(LABELS).forEach(function (k) {
+                    if (f[k] === undefined) return;
+                    var oldV = (target[k] === undefined || target[k] === null) ? '' : String(target[k]);
+                    var newV = String(f[k]);
+                    if (oldV !== newV) {
+                        changes.push(LABELS[k] + ' ' + (oldV || '空') + '→' + newV);
+                        target[k] = f[k];
+                    }
+                });
+                if (changes.length) {
+                    target.updatedAt = Date.now();
+                    plan.updateCnt++;
+                    plan.cellCnt += changes.length;
+                    plan.detail.push({ type: '更新', code: target.code || '', name: name, sub: target.spec ? ('规格 ' + target.spec) : '', desc: changes.join('；') });
+                }
+            } else {
+                var item = {
+                    id: SJ.Utils.genId ? SJ.Utils.genId('U') : ('uf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+                    code: f.code || nextCode(newList),
+                    name: name,
+                    category: f.category || '其他',
+                    spec: f.spec || '',
+                    unit: f.unit || '件',
+                    qty: f.qty || 0,
+                    unitPrice: f.unitPrice || 0,
+                    location: f.location || '',
+                    custodian: f.custodian || '',
+                    status: f.status || '在库',
+                    remark: f.remark || '',
+                    createdAt: Date.now(),
+                    updatedAt: Date.now()
+                };
+                newList.push(item);
+                byName[keyOf(name, item.spec)] = item;
+                if (item.code) byCode[keyOf(item.code, item.spec)] = item;
+                plan.addCnt++;
+                var desc = [];
+                if (item.code) desc.push('编号 ' + item.code);
+                desc.push('类别 ' + item.category);
+                if (item.spec) desc.push('规格 ' + item.spec);
+                if (item.qty) desc.push('数量 ' + item.qty + item.unit);
+                plan.detail.push({ type: '新增', code: item.code, name: name, desc: desc.join('；') });
+            }
+        });
+
+        // ===== 导入补充：登记日期 + 当前库存校准（数量=登记数，差异补盘盈/盘亏流水） =====
+        var impToday = (function () { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); })();
+        var mapCode = {}, mapName = {};
+        newList.forEach(function (it) {
+            if (it.code && !mapCode[it.code]) mapCode[it.code] = it;
+            if (it.name && !mapName[it.name]) mapName[it.name] = it;
+        });
+        var impAdj = 0;
+        rows.forEach(function (row) {
+            var nm2 = $.trim(String(row.name || ''));
+            var cd2 = $.trim(String(row.code || ''));
+            if (nm2 === '合计' || nm2 === '小计') return;
+            var item2 = (cd2 && mapCode[cd2]) || (nm2 && mapName[nm2]);
+            if (!item2) return;
+            var dv = normDate(row.purchaseDate);
+            if (dv && !dv.error && dv.val) {
+                item2.purchaseDate = dv.val;
+                item2.createdAt = item2.createdAt || new Date(dv.val.replace(/-/g, '/') + ' 00:00:00').getTime();
+            }
+            var sp = parseNum(row.stockNow);
+            if (sp === null || sp.error) return;
+            var diff2 = sp - stockOf(item2);
+            if (!Math.abs(diff2)) return;
+            item2.flows = Array.isArray(item2.flows) ? item2.flows : [];
+            item2.flows.push({
+                id: 'imp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                type: diff2 > 0 ? '盘盈' : '盘亏', dir: diff2 > 0 ? 1 : -1,
+                qty: Math.abs(diff2),
+                time: item2.purchaseDate || impToday,
+                operator: '导入',
+                remark: '导入库存校准',
+                createdAt: Date.now()
+            });
+            impAdj++;
+        });
+        plan.adjCnt = impAdj;
+        showImportPreview(plan);
+    }
+
+    function showImportPreview(plan) {
+        // 严重问题：缺少必填物品名称 / 数值或字段无法识别 → 禁止导入，必须修正文件后重新导入
+        var errs = [];
+        if (plan.noNameCnt > 0) errs.push('有 ' + plan.noNameCnt + ' 行填了数据但缺少「物品名称」，无法导入（请检查表头是否为「物品名称」）');
+        plan.badCells.forEach(function (b) { errs.push(b); });
+        plan.errors = errs;
+        if (plan.addCnt + plan.updateCnt + (plan.adjCnt || 0) === 0 && errs.length === 0 && !(plan.mergeCnt > 0)) {
+            var msg;
+            if (plan.noNameCnt > 0) {
+                msg = '没有可导入的数据：' + plan.noNameCnt + ' 行缺少「物品名称」被跳过（请检查表头是否为「物品名称」）';
+            } else {
+                msg = '没有可导入的变更：文件内容与系统当前数据一致，无新增、无修改';
+            }
+            SJ.Utils.alert(msg, 'info');
+            return;
+        }
+        importPlan = plan;
+        $('#uf-imp-summary').html('共解析 <b>' + plan.rowCnt + '</b> 行：' +
+            '<b class="num-positive">新增 ' + plan.addCnt + '</b> 项物品，' +
+            '<b class="num-accent">更新 ' + plan.updateCnt + '</b> 项物品（共 ' + plan.cellCnt + ' 处修改）——导入前系统共 <b>' + (plan.newList.length - plan.addCnt) + '</b> 项物品');
+        $('#uf-imp-error').html(errs.length
+            ? '<div class="alert alert-danger imp-detail-box"><b>文件有 ' + errs.length + ' 处问题，已禁止导入，请修正后重新导入：</b><br>' +
+              SJ.Utils.escape(errs.slice(0, 50).join('\n')).replace(/\n/g, '<br>') +
+              (errs.length > 50 ? '<br>… 共 ' + errs.length + ' 处问题' : '') + '</div>'
+            : '');
+        $('#uf-imp-ok').prop('disabled', errs.length > 0)
+            .css({ opacity: errs.length ? 0.5 : 1, cursor: errs.length ? 'not-allowed' : 'pointer' })
+            .attr('title', errs.length ? '文件有错误，请先修正后重新导入' : '');
+        var warns = [];
+        if (plan.adjCnt) warns.push('有 ' + plan.adjCnt + ' 项资产按导入的「当前库存」补记了盘盈/盘亏流水（库存以导入表为准）');
+        if (plan.updateCnt > 0) {
+            var updNames = plan.detail.filter(function (d) { return d.type === '更新'; })
+                .map(function (d) { return d.name + (d.sub ? '（' + d.sub + (d.code ? '，' + d.code : '') + '）' : (d.code ? '（' + d.code + '）' : '')); });
+            warns.push('以下 ' + plan.updateCnt + ' 项已存在物品将被覆盖更新（明细见下表蓝色「更新」行，已排在最前）：' + updNames.join('、'));
+        }
+        $('#uf-imp-warn').html(warns.length
+            ? '<div class="alert alert-warning imp-detail-box">' + warns.join('<br>') + '</div>'
+            : '');
+        // 更新行排在最前，便于核对覆盖内容
+        plan.detail.sort(function (a, b) { return (a.type === '更新' ? 0 : 1) - (b.type === '更新' ? 0 : 1); });
+        var html = '<table class="data-table">' +
+            '<thead><tr>' +
+            '<th>序号</th>' +
+            '<th>类型</th>' +
+            '<th>编号</th>' +
+            '<th>物品名称</th>' +
+            '<th>变更内容</th>' +
+            '</tr></thead><tbody>';
+        plan.detail.forEach(function (d, i) {
+            html += '<tr>' +
+                '<td class="col-num">' + (i + 1) + '</td>' +
+                '<td class="col-num ' + (d.type === '新增' ? 'num-positive' : 'num-accent') + '">' + d.type + '</td>' +
+                '<td>' + SJ.Utils.escape(d.code || '—') + '</td>' +
+                '<td>' + SJ.Utils.escape(d.name) + (d.sub ? '<br><span class="al-sub">' + SJ.Utils.escape(d.sub) + '</span>' : '') + '</td>' +
+                '<td class="col-left">' + SJ.Utils.escape(d.desc) + '</td>' +
+                '</tr>';
+        });
+        html += '</tbody></table>';
+        $('#uf-imp-detail').html(html);
+        new bootstrap.Modal($('#ufImportModal')[0]).show();
+    }
+
+    // ========== 事件（一次性委托，重渲染不丢失） ==========
+    $(document).on('click', '#uf-btn-add', function () { openModal(null); });
+    $(document).on('click', '.uf-btn-edit', function () {
+        var id = $(this).data('id');
+        var it = getData().find(function (x) { return x.id === id; });
+        if (it) openModal(it);
+    });
+    $(document).on('click', '.uf-btn-del', function () {
+        deleteItem($(this).data('id'));
+    });
+    $(document).on('click', '#uf-btn-save', saveItem);
+
+    // ========== 勾选 & 批量删除 / 清除 ==========
+    $(document).on('change', '#uf-check-all', function () {
+        $('.uf-row-check').prop('checked', this.checked);
+        syncCheckAll();
+    });
+    $(document).on('change', '.uf-row-check', syncCheckAll);
+    $(document).on('click', '#uf-btn-batch-del', function () {
+        var ids = $('.uf-row-check:checked').map(function () { return String($(this).data('id')); }).get();
+        if (!ids.length) { SJ.Utils.alert('请勾选要删除的物品'); return; }
+        var idSet = {};
+        ids.forEach(function (id) { idSet[id] = 1; });
+        var names = getData().filter(function (it) { return idSet[String(it.id)]; })
+            .map(function (it) { return it.name || '未知'; });
+        var nameTip = names.length ? '（' + names.slice(0, 8).join('、') + (names.length > 8 ? ' 等' : '') + '）' : '';
+        SJ.Utils.confirm('确定删除选中的 ' + ids.length + ' 项物品吗？' + nameTip, function () {
+            setData(getData().filter(function (x) { return !idSet[String(x.id)]; }));
+            refreshView();
+            SJ.Utils.alert('已删除 ' + ids.length + ' 项物品');
+        });
+    });
+    $(document).on('click', '#uf-btn-clear', function () {
+        if (!getData().length) { SJ.Utils.alert('系统暂无数据，无需清除', 'warning'); return; }
+        SJ.Utils.confirm('确认清除全部校服物品记录吗？\n此操作不可恢复！', function () {
+            setData([]);
+            refreshView();
+            SJ.Utils.alert('已清除全部校服物品记录', 'success');
+        });
+    });
+
+    $(document).on('input', '#uf-search', function () {
+        filter.keyword = $(this).val();
+        refreshView();
+    });
+    $(document).on('change', '#uf-filter-category', function () {
+        filter.category = $(this).val();
+        refreshView();
+    });
+
+    $(document).on('click', '#uf-btn-export', exportExcel);
+    $(document).on('click', '#uf-btn-import', function () { $('#ufImportFile').val('').click(); });
+    $(document).on('click', '#uf-btn-template', downloadTemplate);
+    $(document).on('click', '#uf-imp-ok', function () {
+        if (!importPlan) return;
+        if (importPlan.errors && importPlan.errors.length) return;  // 兜底：存在严重问题时不写库
+        var p = importPlan;
+        importPlan = null;
+        setData(p.newList);
+        var modal = bootstrap.Modal.getInstance($('#ufImportModal')[0]);
+        if (modal) modal.hide();
+        render();
+        SJ.Utils.alert('导入完成：新增 ' + p.addCnt + ' 项物品，更新 ' + p.updateCnt + ' 项物品（共 ' + p.cellCnt + ' 处修改）', 'success');
+    });
+
+    /** 页面就绪 */
+    SJ.onReady(function () {
+        if (!SJ.Auth.guard()) return;
+        render();
+    });
+
+})();
+</script>
+<script src="../assets/js/legacy-titlebar.js?v=20261217a"></script>
+</body>
+</html>
+
+
+
