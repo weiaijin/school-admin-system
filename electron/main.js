@@ -879,7 +879,7 @@ ipcMain.handle('sys:close', function (evt) { var w = BrowserWindow.fromWebConten
 /* ===== 应用内更新（对齐各子系统：检查 GitHub Release / 后台下载 / 就绪后安装） =====
    注意：UPDATE_REPO 必须与主系统实际发布的 GitHub 仓库一致；仓库未建或地址不同时，
    “检查更新”会返回网络/404 错误，不影响本机数据与其它功能。 */
-var UPDATE_REPO = 'weiaijin/school-records-system';
+var UPDATE_REPO = 'weiaijin/school-admin-system';
 var updateState = { state: 'idle', percent: 0, received: 0, total: 0, path: '', assetName: '', version: '', notes: '', error: '' };
 
 function _httpGetText(rawUrl, timeoutMs, depth, headers) {
