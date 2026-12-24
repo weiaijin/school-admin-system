@@ -1,4 +1,9 @@
 {
+  "name": "school-admin-system",
+  "version": "1.1.0",
+  "description": "榮玲康胶队中小学管理系统（主系统）- 独立桌面版",
+  "main": "electron/main.js",
+  "private": true,
   "dependencies": {
     "jszip": "^3.10.2",
     "xlsx": "^0.18.5",
