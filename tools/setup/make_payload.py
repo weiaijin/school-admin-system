@@ -11,7 +11,7 @@ import time
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-SRC = os.path.join(ROOT, 'electron', 'dist-electron', 'win-unpacked')
+SRC = os.path.join(ROOT, 'electron', 'dist-release', 'win-unpacked')
 OUT = os.path.join(ROOT, 'tools', 'setup', 'payload.zip')
 ICO = os.path.join(ROOT, '榮玲康胶队中小学管理系统.ico')
 ICO_NAME = '学校师生学籍管理系统.ico'
