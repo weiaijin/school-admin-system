@@ -800,12 +800,9 @@
     function mergeProtectedRecord(k, local, inc) {
         var out = clone(inc) || {};
         if (!isObj(local)) return out;
-        // 学杂费：items 按项目合并——包内有的项目以包内为准，包内缺的项目保留本机
-        if (k === 'FEES' && isObj(local.items) && isObj(out.items)) {
-            Object.keys(local.items).forEach(function (key) {
-                if (!isObj(out.items[key])) out.items[key] = clone(local.items[key]);
-            });
-        }
+        // 学杂费：财务包是收费事实源，items 整份以包内为准（包内已取消/删除的项目不再从本机回填），
+        // 否则本机旧项目会残留，出现「合并导入数据错、只有覆盖导入才对」的不一致。
+        // 仍保留下面 payments 流水并集与结算附属结构，避免丢缴费事实。
         // 缴费流水：按流水 id 并集，本机独有的流水不丢
         if (Array.isArray(local.payments)) {
             if (Array.isArray(out.payments)) {
@@ -854,7 +851,11 @@
                 Object.keys(sub).forEach(function (id) {
                     var nid = (m[String(id)] != null) ? String(m[String(id)]) : id;
                     if (nid !== id) { hit = true; moved++; }
-                    if (nsub[nid] === undefined) nsub[nid] = sub[id];
+                    /* 包内年级 id 经映射后与本机键重合时，必须以包内（权威）标准为准。
+                       合并模式下 mergeObject 会把包内年级键追加在本机键之后，若此处「先到先得」，
+                       本机旧标准会挡住包内标准 → 收费标准怎么导都不更新，只有覆盖导入才对。
+                       后写覆盖才能让「一样的保持不变、变动的更新」真正生效。 */
+                    nsub[nid] = sub[id];
                 });
                 next[tk] = hit ? nsub : sub;
                 if (hit) touched = true;
@@ -1382,6 +1383,60 @@
         return res;
     }
 
+    /* ===== 合并导入的「权威快照对齐」 =====
+       数据包是本部门业务的完整快照：包内某月没有收费记录，往往就是「不就餐」
+       （类别标准 0 元，页面本就不生成记录、不产生应收）。只做新增/更新时，
+       本机上一条旧的应收记录会一直留着，页面按它派生「应缴 150、尚欠 150」，
+       与覆盖导入的结果不一致 —— 这正是「合并导入没识别出月份不就餐」的根因。
+       合并落库前，把「包覆盖学期 + 包覆盖主体」范围内、包内不存在的本机明细删掉：
+       其它学期、包未覆盖的人员、无学期字段的记录一律不动，避免误删本机独有数据。 */
+    function snapTerm(t) { return String(t == null ? '' : t).replace(/\s+/g, '').replace(/学年度|学年/g, ''); }
+    function snapKey(k, r, gm) {
+        var nk = natKey(k, r, gm);
+        if (!nk) return '';
+        var p = nk.split('|');
+        /* 带 term 的业务键，学期统一写在第 2 段；归一后比较，避免全称/短名写法差异 */
+        if (p.length > 1 && r && r.term != null && String(r.term) !== '') p[1] = snapTerm(p[1]);
+        return p.join('|');
+    }
+    function snapOwner(k, r) {
+        switch (k) {
+            case 'FEES': case 'MEAL_FEES': case 'MORAL_RECORDS': case 'DORM_STAY_V1':
+                return s(r.studentId) || s(r.studentNo);
+            case 'TEACHER_ATTENDANCE': case 'TEACHER_EVAL_RECORDS': case 'COURSES':
+                return s(r.teacherId) || s(r.teacherNo);
+            case 'PAYROLL': return s(r.empNo) || s(r.name);
+            case 'CLASS_EVAL_RECORDS': return s(r.classId);
+            default: return '';
+        }
+    }
+    function alignSnapshot(k, list, inc, gm) {
+        var out = { list: list, removed: 0 };
+        if (!Array.isArray(list) || !Array.isArray(inc) || !inc.length) return out;
+        var keys = {}, terms = {}, scope = {}, hasTerm = false;
+        inc.forEach(function (r) {
+            if (!r || typeof r !== 'object' || r.term == null || String(r.term) === '') return;
+            hasTerm = true;
+            var t = snapTerm(r.term);
+            terms[t] = 1;
+            var nk = snapKey(k, r, gm);
+            if (nk) keys[nk] = 1;
+            scope[t + '|' + snapOwner(k, r)] = 1;
+        });
+        if (!hasTerm || !Object.keys(keys).length) return out;
+        var kept = [];
+        list.forEach(function (r) {
+            if (!r || typeof r !== 'object' || r.term == null || String(r.term) === '') { kept.push(r); return; }
+            var t = snapTerm(r.term);
+            if (!terms[t] || !scope[t + '|' + snapOwner(k, r)]) { kept.push(r); return; }
+            var nk = snapKey(k, r, gm);
+            if (!nk || keys[nk]) { kept.push(r); return; }
+            out.removed++;
+        });
+        out.list = kept;
+        return out;
+    }
+
     function applyPackage(pkg, mode, opts) {
         /* 归属兜底：不是本系统的数据包，任何入口都不得写入本机数据 */
         var _blocked = blockReason(pkg);
@@ -1658,6 +1713,16 @@
                             res.added++;
                         }
                     });
+                    /* 合并模式：包内没有的月份明细要同步清除（如「不就餐」月份）。
+                       覆盖模式本来就是整表替换，不需要这一步。 */
+                    if (!overwrite) {
+                        var _snap = alignSnapshot(k, list, inc, gm);
+                        if (_snap.removed) {
+                            list = _snap.list;
+                            res.removed = (res.removed || 0) + _snap.removed;
+                            try { console.info('[data-package] ' + k + ' 按包内快照清除失效明细 ' + _snap.removed + ' 条'); } catch (e) {}
+                        }
+                    }
                     Store.setJSON(store, list);
                 } else if (isObj(inc)) {
                     /* 学期嵌套表（台账等）：逐学期按 id 合并；覆盖模式整键替换 */
@@ -2150,7 +2215,7 @@
                 : '合并包内全部学期') + '</span>' +
             '</div>' +
             '<div class="dp-modes">' +
-              '<label class="dp-mode"><input type="radio" name="dpMode" value="merge" checked><span><b>合并导入（推荐）</b><span>按学期 / 编号 / 姓名对齐，同一条记录用包内内容更新，本机多出的记录保留</span></span></label>' +
+              '<label class="dp-mode"><input type="radio" name="dpMode" value="merge" checked><span><b>合并导入（推荐）</b><span>按学期 / 编号 / 姓名对齐，同一条记录用包内内容更新，包内没有的月份明细（如不就餐）同步清除</span></span></label>' +
               '<label class="dp-mode"><input type="radio" name="dpMode" value="overwrite"><span><b>覆盖导入</b><span>整表替换为包内内容，适合换电脑迁移或从备份恢复</span></span></label>' +
             '</div>' +
             (deptBusinessOnly
@@ -2229,6 +2294,7 @@
         var lines = [];
         lines.push('新增 ' + fmtNum(res.added) + ' 条，更新 ' + fmtNum(res.updated) + ' 条' +
             (res.same ? '，未变化 ' + fmtNum(res.same) + ' 条' : '') + '，写入 ' + res.keys + ' 个数据集');
+        if (res.removed) lines.push('✓ 按数据包快照清除 ' + fmtNum(res.removed) + ' 条失效明细（如「不就餐」月份残留的旧应收），与覆盖导入口径一致');
         if (res.deptMode === 'businessOnly') {
             var ot = res.officeTeachers;
             if (ot) {

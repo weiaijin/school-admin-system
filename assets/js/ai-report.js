@@ -40,7 +40,11 @@
     function n0(v) { return (parseInt(v, 10) || 0); }
     function pct(part, total) {
         if (!total) return '0%';
-        return Math.round(part / total * 1000) / 10 + '%';
+        var v = Math.round(part / total * 1000) / 10;
+        // 未收齐却因四舍五入显示为 100% 时，改用两位小数并向下取整，避免与「尚欠…元」自相矛盾；
+        // 其余情形一律维持原来的一位小数口径，不影响其他模块的数字。
+        if (v >= 100 && part < total) return String(Math.floor(part / total * 10000) / 100) + '%';
+        return v + '%';
     }
     function todayCN() {
         var d = new Date();
@@ -474,7 +478,9 @@
             if (!isMonthRange) return true;
             var m = parseInt(monthNum, 10);
             if (isNaN(m)) return true;
-            var y = year || parseInt(term.split('-')[0], 10);
+            var y = year || parseInt(String(term).split('-')[0], 10);
+            // 第一学期跨年：9~12 月属学年起始年，1 月属次年，与 ai-assistant.html 月份选项（2027-1）保持一致
+            if (!year && m === 1 && String(term).indexOf('第一学期') >= 0) y = y + 1;
             var ym = y + '-' + m;
             return selectedMonths.indexOf(ym) >= 0;
         }
@@ -1142,53 +1148,152 @@
             finRows: finRows
         };
 
-        /* ---------- 校园超市台账（sj_supermarket_ledger = { 学期: [商品记录] }，口径与超市台账页一致） ---------- */
+        /* ---------- 校园超市台账（sj_supermarket_ledger = { 学期: [商品记录] }，口径与超市台账页一致） ----------
+         * 数据结构说明（重要）：超市台账页已升级为「按月进销存」——
+         *   item.purchase = { 批次号1..N: { qty, total, price } }，按学期月份（第一学期 9/10/11/12/1 月）登记进货；
+         *   item.months   = { 批次号1..N: { sale, counted, carry, expired, damaged } }，登记当月销售/盘点/损耗；
+         *   顶层的 saleQty / expiredQty / damagedQty / countedRemaining 只用于兼容旧数据，新数据里恒为 0。
+         * 因此汇总必须以 months 逐月流转为准；若仍读顶层字段，销量与销售额会全部归零、误报「亏损=全部进货额」。
+         * 口径参照 pages/supermarket-ledger.html 的 calcSaleQtyDisplay / computeMonthState /
+         * getEffectiveExpired / getEffectiveDamaged / getSemesterCostInfo / 合计行 sumProfit。
+         * -------------------------------------------------------------------------------------------------- */
         var smRows = [];
         var smAgg = { purchase: 0, saleQty: 0, saleAmount: 0, profit: 0, expiredQty: 0, expiredAmount: 0 };
         try {
             var smAll = JSON.parse(global.localStorage.getItem('sj_supermarket_ledger') || '{}');
             var smList = Array.isArray(smAll[term]) ? smAll[term] : [];
-            // 手动进货成本覆盖（按学期）：manualPurchaseCost，或按月 manualCostByMonth；台账页学期成本口径会用到
+            // 手动进货成本覆盖（按学期）：manualPurchaseCost，或按月 manualCostByMonth
             var smOverride = {};
             try {
                 var smOvAll = JSON.parse(global.localStorage.getItem('sj_supermarket_ledger_override') || '{}');
                 smOverride = (smOvAll && smOvAll[term]) || {};
             } catch (eO) { smOverride = {}; }
+            // 进货批次数：默认 5（学期月份数），兼容 sj_supermarket_ledger_batches 与历史更高批次
+            var smBatchCount = 5;
+            try {
+                var smBatches = JSON.parse(global.localStorage.getItem('sj_supermarket_ledger_batches') || '{}');
+                var smBn = parseInt(smBatches[term], 10);
+                if (smBn > smBatchCount) smBatchCount = smBn;
+            } catch (eB) { /* 批次配置缺失时用默认值 */ }
+            smList.forEach(function (it) {
+                ['purchase', 'months'].forEach(function (f) {
+                    Object.keys(it[f] || {}).forEach(function (k) {
+                        var kn = parseInt(k, 10);
+                        if (!isNaN(kn) && kn > smBatchCount) smBatchCount = kn;
+                    });
+                });
+            });
+            if (smBatchCount > 99) smBatchCount = 99;
+
+            // 按月范围生成总结时：日历年月 → 台账批次号集合（第一学期 9,10,11,12,1 → 1..5；1 月属次年）
+            var smMonthSet = null;
+            if (isMonthRange) {
+                var termMonths = (term.indexOf('第一学期') >= 0) ? [9, 10, 11, 12, 1] : [3, 4, 5, 6, 7];
+                var termStartYear = parseInt(String(term).split('-')[0], 10);
+                smMonthSet = {};
+                selectedMonths.forEach(function (ym) {
+                    var parts = String(ym).split('-');
+                    var y = parseInt(parts[0], 10), mo = parseInt(parts[1], 10);
+                    var idx = termMonths.indexOf(mo);
+                    if (idx < 0) return;
+                    if (termMonths[0] === 9 && mo === 1 && y === termStartYear) return; // 次年1月才属于本学期
+                    smMonthSet[idx + 1] = true;
+                });
+            }
+            function smMonthInRange(m) { return !smMonthSet || !!smMonthSet[m]; }
+            function smEntry(it, m) { return ((it.months || {})[m]) || {}; }
+            function smHasMonthlyFlow(it) {
+                if (!it.months) return false;
+                var ms = it.months;
+                for (var k in ms) {
+                    var e = ms[k];
+                    if (e && (e.sale !== undefined || e.counted !== undefined || e.carry !== undefined)) return true;
+                }
+                return false;
+            }
+            /** 逐月流转（与台账页 computeMonthState 一致）：返回第 m 批次状态 */
+            function smMonthState(it, m) {
+                var purchase = it.purchase || {};
+                var carry = parseFloat(it.prevStock) || 0;
+                var state = { carry: carry, inQty: 0, sale: 0, expired: 0, damaged: 0, remaining: carry };
+                for (var k = 1; k <= m; k++) {
+                    var pm = purchase[k] || {};
+                    var inQty = parseFloat(pm.qty) || 0;
+                    var e = smEntry(it, k);
+                    var exp = parseFloat(e.expired) || 0, dam = parseFloat(e.damaged) || 0;
+                    // 上月库存：该月有手动/导入的 carry 覆盖则用覆盖值，否则用结转值
+                    var carryIn = (typeof e.carry === 'number' && !isNaN(e.carry)) ? e.carry : carry;
+                    var sale, counted = (typeof e.counted === 'number' && !isNaN(e.counted)) ? e.counted : null;
+                    if (counted !== null) {
+                        // 填了「盘点剩余」则倒推当月销售 = 上月库存 + 当月进货 − 盘点 − 当月损耗
+                        sale = carryIn + inQty - counted - exp - dam;
+                        if (sale < 0) sale = 0;
+                    } else {
+                        sale = parseFloat(e.sale) || 0;
+                    }
+                    var rem = carryIn + inQty - sale - exp - dam;
+                    if (rem < 0) rem = 0;
+                    state = { carry: carryIn, inQty: inQty, sale: sale, expired: exp, damaged: dam, remaining: rem };
+                    carry = rem;
+                }
+                return state;
+            }
+            /** 综合口径过期/损坏数量：有按月数据取各月之和，否则取顶层累计值（兼容旧数据） */
+            function smEffectiveLoss(it, field, topField) {
+                if (it.months) {
+                    var has = false, s = 0;
+                    Object.keys(it.months).forEach(function (k) {
+                        var e = it.months[k];
+                        if (e && e[field] !== undefined && smMonthInRange(parseInt(k, 10))) {
+                            has = true; s += parseFloat(e[field]) || 0;
+                        }
+                    });
+                    if (has) return s;
+                }
+                return parseFloat(it[topField]) || 0;
+            }
+
             smList.forEach(function (it) {
                 var purchase = it.purchase || {};
                 var purchaseQty = 0, batchCost = 0;
                 Object.keys(purchase).forEach(function (m) {
-                    // 按月总结时，只统计选中月份的进货
-                    if (isMonthRange && !inMonthRangeByMonth(m)) return;
+                    if (!smMonthInRange(parseInt(m, 10))) return;
                     var pm = purchase[m] || {};
                     var q = (parseFloat(pm.qty) || 0);
                     purchaseQty += q;
-                    // 批次进货金额优先用登记的 total，其次 数量×单价（兼容旧数据）
                     batchCost += (parseFloat(pm.total) || 0) > 0 ? (parseFloat(pm.total) || 0) : q * (parseFloat(pm.price) || 0);
                 });
                 // 进货总价：手动 costTotal → 单一成本单价×进货量 → 批次金额累加（与台账页 getCostTotal 一致）
                 var costTotal = (parseFloat(it.costTotal) || 0) > 0 ? parseFloat(it.costTotal)
                     : (parseFloat(it.costPrice) || 0) > 0 ? Math.round((parseFloat(it.costPrice) || 0) * purchaseQty * 100) / 100
                     : Math.round(batchCost * 100) / 100;
-                // 成本单价：进货总价÷进货数量，否则回退单一成本单价
                 var avgCost = (costTotal > 0 && purchaseQty > 0) ? Math.round((costTotal / purchaseQty) * 100) / 100
                     : (parseFloat(it.costPrice) || 0);
-                var expiredQty = parseFloat(it.expiredQty) || 0;
-                var damagedQty = parseFloat(it.damagedQty) || 0;
-                var remaining = (typeof it.countedRemaining === 'number' && !isNaN(it.countedRemaining))
-                    ? it.countedRemaining
-                    : Math.max(0, (parseFloat(it.prevStock) || 0) + purchaseQty - (parseFloat(it.saleQty) || 0) - expiredQty - damagedQty);
-                var saleQty = Math.max(0, (parseFloat(it.prevStock) || 0) + purchaseQty - remaining - expiredQty - damagedQty);
+                var expiredQty = smEffectiveLoss(it, 'expired', 'expiredQty');
+                var damagedQty = smEffectiveLoss(it, 'damaged', 'damagedQty');
                 var salePrice = parseFloat(it.salePrice) || 0;
+                var saleQty = 0, remaining = 0;
+                if (smHasMonthlyFlow(it)) {
+                    // 有按月进销存数据：逐批累加当月销售，剩余取末批结转（与台账页综合口径一致）
+                    for (var m = 1; m <= smBatchCount; m++) {
+                        var st = smMonthState(it, m);
+                        if (smMonthInRange(m)) saleQty += st.sale;
+                        if (m === smBatchCount || smMonthInRange(m)) remaining = st.remaining;
+                    }
+                } else {
+                    // 旧数据兼容：按公式反推销量
+                    remaining = (typeof it.countedRemaining === 'number' && !isNaN(it.countedRemaining))
+                        ? it.countedRemaining
+                        : Math.max(0, (parseFloat(it.prevStock) || 0) + purchaseQty - (parseFloat(it.saleQty) || 0) - expiredQty - damagedQty);
+                    saleQty = Math.max(0, (parseFloat(it.prevStock) || 0) + purchaseQty - remaining - expiredQty - damagedQty);
+                }
                 var saleAmount = Math.round(saleQty * salePrice * 100) / 100;
                 var lossQty = expiredQty + damagedQty;
                 var expiredAmount = Math.round(lossQty * salePrice * 100) / 100;
-                // 逐商品盈利 = 销售金额 − 已售部分成本（销量×成本单价）− 损耗（与台账页表头口径一致）
+                // 逐商品盈利（附表三口径）= 销售金额 − 已售部分成本 − 损耗
                 var profit = Math.round((saleAmount - saleQty * avgCost - expiredAmount) * 100) / 100;
-                smAgg.purchase += costTotal;
                 smAgg.saleQty += saleQty;
                 smAgg.saleAmount += saleAmount;
-                smAgg.profit += profit;
                 smAgg.expiredQty += lossQty;
                 smAgg.expiredAmount += expiredAmount;
                 smRows.push({
@@ -1198,24 +1303,42 @@
                     remainingQty: remaining
                 });
             });
-            // 学期进货成本若有手动覆盖，汇总进货成本与盈利按覆盖值校正（台账页合计口径）：
-            // manualPurchaseCost 优先；否则累加按月 manualCostByMonth；都没有则用逐商品成本之和。
+            smAgg.saleAmount = Math.round(smAgg.saleAmount * 100) / 100;
+            smAgg.expiredAmount = Math.round(smAgg.expiredAmount * 100) / 100;
+
+            // 进货单总金额（学校口径，与台账页合计行一致）：
+            // manualPurchaseCost 优先；否则 Σ 各月有效进货金额（manualCostByMonth[m] 优先，否则该月自动值）；
+            // 无月度成本数据时退回 Σ 逐商品进货成本。
             var manualCost = parseFloat(smOverride.manualPurchaseCost);
-            var manualMonthCost = 0, hasMonthManual = false;
-            if (smOverride.manualCostByMonth && typeof smOverride.manualCostByMonth === 'object') {
-                Object.keys(smOverride.manualCostByMonth).forEach(function (k) {
-                    var v = parseFloat(smOverride.manualCostByMonth[k]);
-                    if (!isNaN(v) && v >= 0) { manualMonthCost += v; hasMonthManual = true; }
-                });
-            }
+            var smByItemCost = 0;
+            smRows.forEach(function (r) { smByItemCost += r.purchaseAmount; });
+            smByItemCost = Math.round(smByItemCost * 100) / 100;
+            var smByMonths = 0, hasMonthCost = false;
             if (!isNaN(manualCost) && manualCost >= 0) {
                 smAgg.purchase = Math.round(manualCost * 100) / 100;
-                smAgg.profit = Math.round((smAgg.saleAmount - smAgg.purchase - smAgg.expiredAmount) * 100) / 100;
-            } else if (hasMonthManual) {
-                smAgg.purchase = Math.round(manualMonthCost * 100) / 100;
-                smAgg.profit = Math.round((smAgg.saleAmount - smAgg.purchase - smAgg.expiredAmount) * 100) / 100;
+            } else {
+                for (var smM = 1; smM <= smBatchCount; smM++) {
+                    if (!smMonthInRange(smM)) continue;
+                    var smMonthAuto = 0;
+                    smList.forEach(function (it) {
+                        var pm = (it.purchase || {})[smM] || {};
+                        smMonthAuto += Math.round((parseFloat(pm.total) || 0) * 100) / 100;
+                    });
+                    smMonthAuto = Math.round(smMonthAuto * 100) / 100;
+                    var smMonthManual = parseFloat((smOverride.manualCostByMonth || {})[smM]);
+                    var smHasManual = (!isNaN(smMonthManual) && smMonthManual >= 0);
+                    smByMonths += smHasManual ? Math.round(smMonthManual * 100) / 100 : smMonthAuto;
+                    if (smHasManual || smMonthAuto > 0) hasMonthCost = true;
+                }
+                smByMonths = Math.round(smByMonths * 100) / 100;
+                smAgg.purchase = hasMonthCost ? smByMonths : smByItemCost;
             }
+            // 合计盈利（学校口径）= 销售金额 − 进货单总金额 − 过期/损坏损失金额
+            smAgg.profit = Math.round((smAgg.saleAmount - smAgg.purchase - smAgg.expiredAmount) * 100) / 100;
         } catch (e) { /* 超市数据缺失时跳过，不影响其他模块 */ }
+        // 进货成本按月整单登记（manualCostByMonth）时，逐商品没有成本单价，进货金额/盈利无法分摊到单品；
+        // 附表三据此把这两列标为「—」，避免把 0.00 或「盈利=销售额」当成真实单品经营结果。
+        var smHasItemCost = smRows.some(function (r) { return r.purchaseAmount > 0; });
         data.supermarket = {
             itemCount: smRows.length,
             purchaseTotal: round2(smAgg.purchase),
@@ -1224,6 +1347,7 @@
             profit: round2(smAgg.profit),
             expiredQty: round2(smAgg.expiredQty),
             expiredAmount: round2(smAgg.expiredAmount),
+            hasItemCost: smHasItemCost,
             rows: smRows
         };
 
@@ -1723,6 +1847,9 @@
         var evalRoundsList = (SJ.Dao.list(KEYS.TEACHER_EVAL_ROUNDS) || []).filter(function (r) { return r.term === term; });
         var EVAL_SEC_LABELS = { ethics: '师德与职业行为', routine: '教学常规', effect: '教学成效', moral: '德育管理' };
         var secSum = {}, secCnt = {}, evalValSum = 0, evalValCnt = 0, evalTeacherSet = {};
+        // 评分记录按「板块」保存：*_total 是该板块折算小计（板块满分见 sectionWeight，如德育20分），
+        // 不是百分制总分。据此区分口径，避免把 1.31 分的板块折算分当成「教师考核平均分」上报。
+        var evalScale = 0, evalHasSectionWeight = false, evalHasLegacyTotal = false;
         evalRows.forEach(function (r) {
             if (r.teacherId) evalTeacherSet[r.teacherId] = 1;
             var sec = r.sectionKey || '其他';
@@ -1730,7 +1857,9 @@
             Object.keys(r).forEach(function (k) {
                 if (/_total$/.test(k) && String(r[k]).trim() !== '' && !isNaN(parseFloat(r[k]))) total = parseFloat(r[k]);
             });
-            if (total === null && r.total !== undefined && !isNaN(parseFloat(r.total))) total = parseFloat(r.total);
+            if (total === null && r.total !== undefined && !isNaN(parseFloat(r.total))) { total = parseFloat(r.total); evalHasLegacyTotal = true; }
+            var w = parseFloat(r.sectionWeight) || 0;
+            if (w > 0) { evalHasSectionWeight = true; if (w > evalScale) evalScale = w; }
             if (total !== null) {
                 secSum[sec] = (secSum[sec] || 0) + total;
                 secCnt[sec] = (secCnt[sec] || 0) + 1;
@@ -1742,6 +1871,9 @@
             recordCount: evalRows.length,
             teacherCount: Object.keys(evalTeacherSet).length,
             avg: evalValCnt ? round2(evalValSum / evalValCnt) : null,
+            // 只有旧版 r.total（无 sectionWeight）才能视为百分制总分，才允许按 75/90 阈值评价
+            avgIsPercent: !evalHasSectionWeight && evalHasLegacyTotal,
+            scale: evalScale || 100,
             sections: Object.keys(secSum).map(function (k) {
                 return { name: EVAL_SEC_LABELS[k] || k, avg: round2(secSum[k] / secCnt[k]), count: secCnt[k] };
             }).sort(function (a, b) { return b.avg - a.avg; })
@@ -1766,9 +1898,15 @@
         var attRows = (SJ.Dao.list(KEYS.TEACHER_ATTENDANCE) || []).filter(function (r) { return r.term === term; });
         var attMonthSet = {}, attTeacherSet = {};
         var attDays = 0, attLate = 0, attEarly = 0, attSick = 0, attPersonal = 0, attAbsent = 0;
+        // 部分记录来自值周/文明班级同步，只带检查项、未登记出勤明细；此时不能把「未登记」写成 0 上报
+        var ATT_DETAIL_FIELDS = ['attendDays', 'lateTimes', 'earlyTimes', 'sickDays', 'personalDays', 'absentTimes'];
+        var attHasDetail = false;
         attRows.forEach(function (r) {
             if (r.month) attMonthSet[r.month] = 1;
             if (r.teacherId) attTeacherSet[r.teacherId] = 1;
+            ATT_DETAIL_FIELDS.forEach(function (k) {
+                if (r[k] !== undefined && r[k] !== '') attHasDetail = true;
+            });
             attDays += parseFloat(r.attendDays) || 0;
             attLate += parseFloat(r.lateTimes) || 0;
             attEarly += parseFloat(r.earlyTimes) || 0;
@@ -1780,6 +1918,7 @@
             recordCount: attRows.length,
             monthCount: Object.keys(attMonthSet).length,
             teacherCount: Object.keys(attTeacherSet).length,
+            hasDetail: attHasDetail,
             attendDays: round2(attDays),
             late: round2(attLate), early: round2(attEarly),
             sick: round2(attSick), personal: round2(attPersonal), absent: round2(attAbsent)
@@ -2068,7 +2207,8 @@
             else if (grate < 80) ins.analysis.push('试卷批改方面，批改完成率仅' + gd.rate + '，仍有' + round2(gd.total - gd.done) + '份试卷待批改，需督促按期完成。');
         }
         var te = data.teachEval;
-        if (te && te.recordCount > 0 && te.avg != null) {
+        // 板块折算分（非百分制）不能按百分制阈值评价，避免误报「考核平均分偏低」
+        if (te && te.recordCount > 0 && te.avg != null && te.avgIsPercent) {
             if (te.avg >= 90) ins.highlights.push('教师考核方面，考核平均得分' + te.avg + '分，教师队伍业务与师德表现整体优良。');
             else if (te.avg < 75) ins.analysis.push('教师考核方面，考核平均得分' + te.avg + '分偏低，需加强教师培训与教学常规督导。');
         }
@@ -2773,9 +2913,11 @@
             blocks.push({ t: 'h1', text: '伙食费收缴' });
             var mf = data.meals;
             if (mf.totalReceivable > 0) {
+                // 兜底：只要仍有欠费，收缴率就不应显示为 100%（极小欠费四舍五入时可能出现）
+                var mfRate = (mf.totalArrears > 0 && parseFloat(mf.rate) >= 100) ? '99.99%' : mf.rate;
                 blocks.push({
                     t: 'p',
-                    text: '本学期累计应收伙食费及报名费' + money(mf.totalReceivable) + '元（其中伙食费' + money(mf.totalReceivable - mf.jiaobaoReceivable) + '元、报名费' + money(mf.jiaobaoReceivable) + '元），已收' + money(mf.totalPaid) + '元，收缴率' + mf.rate + '；'
+                    text: '本学期累计应收伙食费及报名费' + money(mf.totalReceivable) + '元（其中伙食费' + money(mf.totalReceivable - mf.jiaobaoReceivable) + '元、报名费' + money(mf.jiaobaoReceivable) + '元），已收' + money(mf.totalPaid) + '元，收缴率' + mfRate + '；'
                         + (mf.totalArrears > 0 ? '尚欠' + money(mf.totalArrears) + '元，涉及学生' + mf.unpaidStudents + '名。' : '已全部收清。')
                 });
                 if (mf.rows.length) {
@@ -2788,7 +2930,10 @@
                 if (mf.jiaobaoReceivable > 0) {
                     blocks.push({
                         t: 'p',
-                        text: '注：报名费' + money(mf.jiaobaoReceivable) + '元（已收' + money(mf.jiaobaoPaid) + '元）虽与学杂费同收，但留校使用不上缴，故纳入伙食费收缴统计。'
+                        text: '注：报名费' + money(mf.jiaobaoReceivable) + '元（已收' + money(mf.jiaobaoPaid) + '元）虽与学杂费同收，但留校使用不上缴，故纳入伙食费收缴统计'
+                            + (mf.jiaobaoReceivable - mf.jiaobaoPaid > 0
+                                ? '；报名费尚欠' + money(mf.jiaobaoReceivable - mf.jiaobaoPaid) + '元，为本次欠费的全部来源。上表按月仅统计伙食费，故各月欠收均为0。'
+                                : '。')
                     });
                 }
             } else {
@@ -3011,7 +3156,7 @@
                 blocks.push({
                     t: 'p',
                     text: '本学期组织教师考核' + te.roundCount + '个轮次，形成考核评分记录' + te.recordCount + '条，覆盖教职工' + te.teacherCount + '人'
-                        + (te.avg != null ? '，评分总体平均' + te.avg + '分' : '')
+                        + (te.avg != null ? (te.avgIsPercent ? '，考核平均得分' + te.avg + '分' : '，板块记录平均折算分' + te.avg + '分（板块满分' + te.scale + '分）') : '')
                         + '，师德与职业行为、教学常规、教学成效、德育管理等板块考核同步开展。'
                 });
                 if (te.sections.length) {
@@ -3033,9 +3178,10 @@
             if (at.recordCount > 0) {
                 blocks.push({
                     t: 'p',
-                    text: '本学期共登记教师考勤' + at.recordCount + '条、覆盖' + at.monthCount + '个月份、' + at.teacherCount + '名教职工，累计出勤' + at.attendDays + '人天；'
-                        + '其中迟到' + at.late + '人次、早退' + at.early + '人次、病假' + at.sick + '天、事假' + at.personal + '天、旷工' + at.absent + '人次'
-                        + '。'
+                    text: '本学期共登记教师考勤' + at.recordCount + '条、覆盖' + at.monthCount + '个月份、' + at.teacherCount + '名教职工'
+                        + (at.hasDetail
+                            ? '，累计出勤' + at.attendDays + '人天；其中迟到' + at.late + '人次、早退' + at.early + '人次、病假' + at.sick + '天、事假' + at.personal + '天、旷工' + at.absent + '人次。'
+                            : '；现有记录为常规检查登记，出勤天数、迟到早退等明细尚未录入，考勤台账有待补全。')
                 });
             } else {
                 blocks.push({ t: 'p', text: '本学期暂无教师考勤记录。' });
@@ -3251,12 +3397,19 @@
         }
         /* 超市台账 → 经营统计表 */
         if (on('supermarket') && data.supermarket.rows && data.supermarket.rows.length) {
+            var smItemCost = !!data.supermarket.hasItemCost;
             pushAppx('超市经营统计表',
                 ['商品', '进货数量', '进货金额（元）', '销售数量', '销售金额（元）', '盈利（元）'],
                 data.supermarket.rows.map(function (r) {
-                    return [r.name, r.purchaseQty, money(r.purchaseAmount), r.saleQty, money(r.saleAmount), money(r.profit)];
+                    return [r.name, r.purchaseQty, smItemCost ? money(r.purchaseAmount) : '—',
+                        r.saleQty, money(r.saleAmount), smItemCost ? money(r.profit) : '—'];
                 })
             );
+            if (!smItemCost) {
+                appxTables.push({ t: 'p', text: '注：本学期进货成本按月整单登记（合计' + money(data.supermarket.purchaseTotal)
+                    + '元），未分摊到单品，故单品进货金额与盈利不作列示；全校经营盈利合计' + money(data.supermarket.profit)
+                    + '元，以正文「超市台账」为准。' });
+            }
         }
         /* 学校台账 → 校产分类统计表 */
         if (on('ledger') && data.assets.rows && data.assets.rows.length) {
